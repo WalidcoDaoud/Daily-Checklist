@@ -1,11 +1,12 @@
 // Service worker: deixa o app abrir offline.
 // Estratégia "rede primeiro": online sempre pega a versão nova (ex.: depois de um deploy);
 // offline usa a última cópia salva.
-const CACHE = "checklist-diario-v2";
+const CACHE = "checklist-diario-v3";
 const ASSETS = [
   "./",
   "./index.html",
   "./style.css",
+  "./i18n.js",
   "./app.js",
   "./manifest.webmanifest",
   "./icons/icon.svg",

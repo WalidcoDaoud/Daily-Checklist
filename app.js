@@ -3,7 +3,7 @@
 // Tudo é salvo no localStorage do navegador. Estrutura (versão 2):
 // {
 //   version: 2,
-//   settings: { theme, weekStart, hideDone, celebrate },
+//   settings: { lang, theme, weekStart, hideDone, celebrate },
 //   groups:   [{ id, name }],
 //   habits:   [{ id, name, emoji, color, groupId, days[], target, unit, note, archived, createdAt }],
 //   log:      { "AAAA-MM-DD": { habitId: número feito | "s" (pulado) } },
@@ -17,9 +17,9 @@ const OLD_KEY = "checklist-diario-v1";
 const COLORS = ["#2f9e6b", "#3b7dd8", "#8a5cd6", "#d6587f", "#e07b39", "#c9a227", "#2a9fb0", "#7a776f"];
 const EMOJIS = ["💧", "📚", "🏃", "🧘", "💪", "🥗", "😴", "✍️", "🎯", "🧠", "🦷", "💊",
                 "🚶", "🎸", "🌱", "☀️", "🙏", "📵", "🧹", "💻", "🍎", "🛏️", "🚿", "❤️"];
-const WD_SHORT = ["D", "S", "T", "Q", "Q", "S", "S"];
-const WD_NAME = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
-const WD_HEAD = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+// Dias da semana no idioma atual (0 = domingo). Textos ficam em i18n.js.
+const wdShort = (d) => t("wd.short")[d];
+const wdName = (d) => t("wd.name")[d];
 
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -60,7 +60,7 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 function defaultState() {
   return {
     version: 2,
-    settings: { theme: "auto", weekStart: 1, hideDone: false, celebrate: true },
+    settings: { lang: detectLang(), theme: "auto", weekStart: 1, hideDone: false, celebrate: true },
     groups: [],
     habits: [],
     log: {},
@@ -76,6 +76,7 @@ function habitDefaults() {
 function normalize(d) {
   const s = defaultState();
   s.settings = { ...s.settings, ...(d.settings || {}) };
+  if (!I18N[s.settings.lang]) s.settings.lang = detectLang();
   s.groups = Array.isArray(d.groups) ? d.groups.filter((g) => g && g.id) : [];
   const groupIds = new Set(s.groups.map((g) => g.id));
   s.habits = (Array.isArray(d.habits) ? d.habits : []).filter((h) => h && h.id && h.name).map((h) => {
@@ -134,7 +135,7 @@ function save() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     storageOk = true;
   } catch {
-    if (storageOk) toast("Não foi possível salvar neste navegador.");
+    if (storageOk) toast(t("toast.saveFail"));
     storageOk = false;
   }
 }
@@ -236,11 +237,11 @@ function perfectStreak() {
   return n;
 }
 function scheduleText(h) {
-  if (!h.days.length || h.days.length === 7) return "Todo dia";
+  if (!h.days.length || h.days.length === 7) return t("sched.everyDay");
   const d = [...h.days].sort((a, b) => ((a - state.settings.weekStart + 7) % 7) - ((b - state.settings.weekStart + 7) % 7));
-  if (d.length === 5 && [1, 2, 3, 4, 5].every((x) => d.includes(x))) return "Dias úteis";
-  if (d.length === 2 && d.includes(0) && d.includes(6)) return "Fim de semana";
-  return d.map((x) => WD_NAME[x]).join(", ");
+  if (d.length === 5 && [1, 2, 3, 4, 5].every((x) => d.includes(x))) return t("sched.weekdays");
+  if (d.length === 2 && d.includes(0) && d.includes(6)) return t("sched.weekend");
+  return d.map(wdName).join(", ");
 }
 const pctText = (p) => (p == null ? "—" : Math.round(p * 100) + "%");
 const groupName = (id) => state.groups.find((g) => g.id === id)?.name || "";
@@ -263,6 +264,7 @@ window.addEventListener("hashchange", route);
 
 function render() {
   applyTheme();
+  applyLang();
   if (currentView === "hoje") renderToday();
   if (currentView === "estatisticas") renderStats();
   if (currentView === "habitos") renderManage();
@@ -273,9 +275,20 @@ function render() {
 // Tema
 // ---------------------------------------------------------------------
 function applyTheme() {
-  const t = state.settings.theme;
-  if (t === "auto") document.documentElement.removeAttribute("data-theme");
-  else document.documentElement.setAttribute("data-theme", t);
+  const theme = state.settings.theme;
+  if (theme === "auto") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", theme);
+}
+
+// ---------------------------------------------------------------------
+// Idioma
+// ---------------------------------------------------------------------
+let appliedLang = null;
+function applyLang() {
+  if (appliedLang === state.settings.lang) return;
+  setLang(state.settings.lang);
+  applyStaticText();
+  appliedLang = state.settings.lang;
 }
 
 // ---------------------------------------------------------------------
@@ -290,8 +303,8 @@ function renderToday() {
   const d = fromKey(viewDate);
   const diff = daysBetween(viewDate, today);
   $("#dateTitle").textContent =
-    diff === 0 ? "Hoje" : diff === 1 ? "Ontem" : cap(d.toLocaleDateString("pt-BR", { weekday: "long" }));
-  $("#dateSub").textContent = cap(d.toLocaleDateString("pt-BR", {
+    diff === 0 ? t("today.title") : diff === 1 ? t("today.yesterday") : cap(d.toLocaleDateString(locale(), { weekday: "long" }));
+  $("#dateSub").textContent = cap(d.toLocaleDateString(locale(), {
     weekday: diff <= 1 ? "long" : undefined, day: "numeric", month: "long",
     year: d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined,
   }));
@@ -303,11 +316,11 @@ function renderToday() {
   const hs = habitsOn(viewDate);
   if (hs.length < 2) reorderMode = false;
   $("#reorderToggle").hidden = hs.length < 2;
-  $("#reorderToggle").textContent = reorderMode ? "Concluir" : "Reordenar";
+  $("#reorderToggle").textContent = reorderMode ? t("today.reorderDone") : t("today.reorder");
   $("#reorderHint").hidden = !reorderMode;
   const stats = dayStats(viewDate);
   const pct = stats.pct == null ? 0 : Math.round(stats.pct * 100);
-  $("#progressText").textContent = stats.total ? `${stats.done} de ${stats.total} concluídos` : "";
+  $("#progressText").textContent = stats.total ? t("today.progress", { done: stats.done, total: stats.total }) : "";
   $("#progressPct").textContent = stats.total ? `${pct}%` : "";
   $("#barFill").style.width = pct + "%";
   $(".progress").hidden = !stats.total;
@@ -317,15 +330,15 @@ function renderToday() {
   if (perfect) {
     const ps = perfectStreak();
     $("#completeSub").textContent = viewDate === today && ps > 1
-      ? `${ps} dias perfeitos seguidos.`
-      : "Tudo feito. Bom trabalho.";
+      ? t("today.perfectStreak", { n: ps })
+      : t("today.allDone");
   }
 
   // Lista agrupada
   const wrap = $("#todayList");
   wrap.innerHTML = "";
   const hide = state.settings.hideDone && !reorderMode;
-  const sections = [...state.groups.map((g) => ({ id: g.id, name: g.name })), { id: null, name: "Outros" }];
+  const sections = [...state.groups.map((g) => ({ id: g.id, name: g.name })), { id: null, name: t("group.others") }];
   const useHeaders = state.groups.length > 0;
   let shown = 0;
   for (const sec of sections) {
@@ -334,11 +347,11 @@ function renderToday() {
     const visible = hide ? items.filter((h) => !isDone(h, viewDate)) : items;
     if (!visible.length) continue;
     if (useHeaders) {
-      const t = el("div", "group-title");
-      t.append(el("span", "", sec.name));
+      const title = el("div", "group-title");
+      title.append(el("span", "", sec.name));
       const done = items.filter((h) => isDone(h, viewDate)).length;
-      t.append(el("span", "", `${done}/${items.length}`));
-      wrap.append(t);
+      title.append(el("span", "", `${done}/${items.length}`));
+      wrap.append(title);
     }
     const ul = el("ul", "list");
     visible.forEach((h) => ul.append(todayRow(h)));
@@ -349,17 +362,17 @@ function renderToday() {
   const empty = $("#todayEmpty");
   empty.innerHTML = "";
   if (!activeHabits().length) {
-    empty.append(el("p", "", "Nenhum hábito ainda."));
-    empty.append(el("p", "", "Adicione um acima ou crie com mais detalhes (ícone, dias, meta)."));
-    const b = el("button", "btn primary", "+ Criar hábito");
+    empty.append(el("p", "", t("today.emptyNone1")));
+    empty.append(el("p", "", t("today.emptyNone2")));
+    const b = el("button", "btn primary", t("today.createHabit"));
     b.onclick = () => openHabitEditor();
     empty.append(b);
     empty.hidden = false;
   } else if (!hs.length) {
-    empty.append(el("p", "", "Nada programado para este dia. 🌤️"));
+    empty.append(el("p", "", t("today.nothingScheduled")));
     empty.hidden = false;
   } else if (!shown) {
-    empty.append(el("p", "", "Tudo concluído. Os hábitos feitos estão escondidos."));
+    empty.append(el("p", "", t("today.allHidden")));
     empty.hidden = false;
   } else empty.hidden = true;
 
@@ -378,12 +391,12 @@ function renderWeekStrip() {
     b.type = "button";
     b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", k === viewDate);
-    b.setAttribute("aria-label", fromKey(k).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }));
+    b.setAttribute("aria-label", fromKey(k).toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" }));
     const s = dayStats(k);
     const p = k > today || s.pct == null ? 0 : Math.round(s.pct * 100);
     b.className = [k === viewDate && "sel", k === today && "is-today", p === 100 && "full"].filter(Boolean).join(" ");
     b.disabled = k > today;
-    b.append(el("span", "wd", WD_SHORT[weekday(k)]));
+    b.append(el("span", "wd", wdShort(weekday(k))));
     const ring = el("span", "ring");
     ring.style.setProperty("--p", p);
     ring.append(el("span", "", fromKey(k).getDate()));
@@ -418,7 +431,7 @@ function todayRow(h) {
   tick.type = "button";
   tick.innerHTML = CHECK_SVG;
   tick.style.setProperty("--p", skipped ? 0 : Math.min(100, Math.round((c / h.target) * 100)));
-  tick.setAttribute("aria-label", done ? `Desmarcar ${h.name}` : skipped ? `Retomar ${h.name}` : `Marcar ${h.name}`);
+  tick.setAttribute("aria-label", t(done ? "row.uncheck" : skipped ? "row.resume" : "row.check", { name: h.name }));
   tick.onclick = () => {
     if (skipped) setVal(h, k, 0);
     else setVal(h, k, done ? 0 : h.target);
@@ -432,7 +445,7 @@ function todayRow(h) {
   title.append(el("span", "name", h.name));
   main.append(title);
   const sub = [];
-  if (skipped) sub.push("Pulado");
+  if (skipped) sub.push(t("row.skipped"));
   else if (h.target > 1) sub.push(`${c}/${h.target}${h.unit ? " " + h.unit : ""}`);
   if (h.note) sub.push(h.note);
   if (sub.length) main.append(el("div", "row-sub", sub.join(" · ")));
@@ -449,11 +462,11 @@ function todayRow(h) {
     const minus = el("button", "", "−");
     minus.type = "button";
     minus.disabled = c <= 0;
-    minus.setAttribute("aria-label", "Diminuir");
+    minus.setAttribute("aria-label", t("row.decrease"));
     minus.onclick = () => { setVal(h, k, Math.max(0, c - 1)); afterCheck(); };
     const plus = el("button", "", "+");
     plus.type = "button";
-    plus.setAttribute("aria-label", "Aumentar");
+    plus.setAttribute("aria-label", t("row.increase"));
     plus.onclick = () => { setVal(h, k, Math.min(999, c + 1)); afterCheck(); };
     counter.append(minus, plus);
     li.append(counter);
@@ -461,12 +474,12 @@ function todayRow(h) {
 
   const st = currentStreak(h, k);
   const streak = el("span", "streak", st >= 2 ? `🔥 ${st}` : "");
-  streak.title = "Dias seguidos";
+  streak.title = t("row.streak");
   li.append(streak);
 
   const more = el("button", "icon-btn", "⋯");
   more.type = "button";
-  more.setAttribute("aria-label", `Opções de ${h.name}`);
+  more.setAttribute("aria-label", t("row.options", { name: h.name }));
   more.onclick = () => openRowMenu(h);
   li.append(more);
   return li;
@@ -483,14 +496,14 @@ function afterCheck() {
 function openRowMenu(h) {
   const k = viewDate;
   const items = [];
-  if (isSkipped(h, k)) items.push(["Retomar neste dia", () => setVal(h, k, 0)]);
-  else items.push(["Pular este dia (não quebra a sequência)", () => setVal(h, k, "s")]);
+  if (isSkipped(h, k)) items.push([t("menu.resume"), () => setVal(h, k, 0)]);
+  else items.push([t("menu.skip"), () => setVal(h, k, "s")]);
   if (h.target > 1 && !isSkipped(h, k)) {
-    items.push(["Marcar como completo", () => setVal(h, k, h.target)]);
-    items.push(["Zerar contagem", () => setVal(h, k, 0)]);
+    items.push([t("menu.complete"), () => setVal(h, k, h.target)]);
+    items.push([t("menu.reset"), () => setVal(h, k, 0)]);
   }
-  items.push(["Editar hábito", () => openHabitEditor(h)]);
-  items.push(["Ver estatísticas", () => { location.hash = "#estatisticas"; setTimeout(() => document.getElementById("hs-" + h.id)?.scrollIntoView({ block: "center" }), 50); }]);
+  items.push([t("menu.edit"), () => openHabitEditor(h)]);
+  items.push([t("menu.stats"), () => { location.hash = "#estatisticas"; setTimeout(() => document.getElementById("hs-" + h.id)?.scrollIntoView({ block: "center" }), 50); }]);
   showActions(`${h.emoji ? h.emoji + " " : ""}${h.name}`, items, afterCheck);
 }
 
@@ -515,7 +528,7 @@ $("#goToday").onclick = () => { viewDate = todayKey(); wasPerfect = isPerfect(vi
 $("#reorderToggle").onclick = () => {
   reorderMode = !reorderMode;
   renderToday();
-  if (!reorderMode) toast("Ordem salva.");
+  if (!reorderMode) toast(t("toast.orderSaved"));
 };
 
 // Abre o editor completo, aproveitando o que já foi digitado no campo rápido.
@@ -534,7 +547,7 @@ $("#quickAdd").addEventListener("submit", (e) => {
   $("#quickInput").value = "";
   save();
   renderToday();
-  toast(`"${name}" adicionado.`, "Detalhes", () => openHabitEditor(state.habits[state.habits.length - 1]));
+  toast(t("toast.added", { name }), t("toast.details"), () => openHabitEditor(state.habits[state.habits.length - 1]));
 });
 
 let noteTimer, pendingNote = null;
@@ -575,10 +588,10 @@ function renderStats() {
   cards.innerHTML = "";
   const s = dayStats(today);
   const data = [
-    [s.total ? `${s.done}/${s.total}` : "—", "Hoje"],
-    [`${perfectStreak()}`, "Dias perfeitos seguidos"],
-    [pctText(overallRate(7)), "Últimos 7 dias"],
-    [pctText(overallRate(30)), "Últimos 30 dias"],
+    [s.total ? `${s.done}/${s.total}` : "—", t("stats.today")],
+    [`${perfectStreak()}`, t("stats.perfect")],
+    [pctText(overallRate(7)), t("stats.last7")],
+    [pctText(overallRate(30)), t("stats.last30")],
   ];
   for (const [v, k] of data) {
     const c = el("div", "card");
@@ -589,11 +602,11 @@ function renderStats() {
   // Calendário do mês
   const [y, m] = calMonth.split("-").map(Number);
   const first = new Date(y, m - 1, 1);
-  $("#monthTitle").textContent = cap(first.toLocaleDateString("pt-BR", { month: "long", year: "numeric" }));
+  $("#monthTitle").textContent = cap(first.toLocaleDateString(locale(), { month: "long", year: "numeric" }));
   $("#nextMonth").disabled = calMonth >= today.slice(0, 7);
   const cal = $("#calendar");
   cal.innerHTML = "";
-  for (let i = 0; i < 7; i++) cal.append(el("div", "wdh", WD_HEAD[(i + state.settings.weekStart) % 7]));
+  for (let i = 0; i < 7; i++) cal.append(el("div", "wdh", wdName((i + state.settings.weekStart) % 7)));
   const pad = (first.getDay() - state.settings.weekStart + 7) % 7;
   for (let i = 0; i < pad; i++) cal.append(el("span"));
   const daysInMonth = new Date(y, m, 0).getDate();
@@ -606,7 +619,7 @@ function renderStats() {
       const ds = dayStats(k);
       const lv = level(ds.pct);
       if (lv) b.classList.add(lv);
-      b.title = ds.total ? `${ds.done} de ${ds.total}` : "Nada programado";
+      b.title = ds.total ? t("stats.dayOf", { done: ds.done, total: ds.total }) : t("stats.nothing");
       b.onclick = () => { viewDate = k; wasPerfect = isPerfect(k); location.hash = "#hoje"; };
     }
     if (k === today) b.classList.add("today");
@@ -618,7 +631,7 @@ function renderStats() {
   box.innerHTML = "";
   const hs = activeHabits();
   if (!hs.length) {
-    box.append(el("div", "empty", "Crie hábitos para ver estatísticas."));
+    box.append(el("div", "empty", t("stats.empty")));
     return;
   }
   const WEEKS = 18;
@@ -635,7 +648,7 @@ function renderStats() {
 
     const nums = el("div", "hstat-nums");
     const cur = currentStreak(h);
-    for (const [v, k] of [[cur, "Sequência atual"], [bestStreak(h), "Recorde"], [pctText(habitRate(h, 30)), "Últimos 30 dias"]]) {
+    for (const [v, k] of [[cur, t("stats.current")], [bestStreak(h), t("stats.best")], [pctText(habitRate(h, 30)), t("stats.last30")]]) {
       const d = el("div");
       d.append(el("b", "", v), el("span", "", k));
       nums.append(d);
@@ -646,24 +659,24 @@ function renderStats() {
     for (let i = 0; i < WEEKS * 7; i++) {
       const k = shiftKey(gridStart, i);
       const c = el("i");
-      let cls, tip = fromKey(k).toLocaleDateString("pt-BR", { day: "numeric", month: "short" });
+      let cls, tip = fromKey(k).toLocaleDateString(locale(), { day: "numeric", month: "short" });
       if (k > today) cls = "future";
       else if (k < h.createdAt) cls = "";
       else if (!scheduledOn(h, k)) cls = "off";
-      else if (isSkipped(h, k)) { cls = "skip"; tip += " · pulado"; }
-      else if (isDone(h, k)) { cls = "done"; tip += " · feito"; }
+      else if (isSkipped(h, k)) { cls = "skip"; tip += " · " + t("heat.skipped"); }
+      else if (isDone(h, k)) { cls = "done"; tip += " · " + t("heat.done"); }
       else if (countOf(h, k) > 0) { cls = "part"; tip += ` · ${countOf(h, k)}/${h.target}`; }
-      else { cls = "miss"; tip += k === today ? " · pendente" : " · não feito"; }
+      else { cls = "miss"; tip += " · " + t(k === today ? "heat.pending" : "heat.missed"); }
       c.className = cls;
       c.title = tip;
       heat.append(c);
     }
     p.append(heat);
     const lg = el("div", "heat-legend");
-    lg.innerHTML = `<span><i style="background:var(--c)"></i>feito</span>` +
-      (h.target > 1 ? `<span><i class="part" style="background:color-mix(in srgb,var(--c) 40%,var(--card))"></i>parcial</span>` : "") +
-      `<span><i style="background:var(--line)"></i>não feito</span>` +
-      `<span><i style="background:repeating-linear-gradient(45deg,var(--line) 0 2px,transparent 2px 4px)"></i>pulado</span>`;
+    lg.innerHTML = `<span><i style="background:var(--c)"></i>${t("heat.done")}</span>` +
+      (h.target > 1 ? `<span><i class="part" style="background:color-mix(in srgb,var(--c) 40%,var(--card))"></i>${t("heat.partial")}</span>` : "") +
+      `<span><i style="background:var(--line)"></i>${t("heat.missed")}</span>` +
+      `<span><i style="background:repeating-linear-gradient(45deg,var(--line) 0 2px,transparent 2px 4px)"></i>${t("heat.skipped")}</span>`;
     p.append(lg);
     box.append(p);
   }
@@ -686,7 +699,7 @@ function renderManage() {
   const wrap = $("#manageList");
   wrap.innerHTML = "";
   const active = activeHabits();
-  const sections = [...state.groups.map((g) => ({ id: g.id, name: g.name, real: true })), { id: null, name: "Sem grupo", real: false }];
+  const sections = [...state.groups.map((g) => ({ id: g.id, name: g.name, real: true })), { id: null, name: t("group.none"), real: false }];
   sections.forEach((sec, idx) => {
     const items = active.filter((h) => h.groupId === sec.id);
     if (!sec.real && !items.length && state.groups.length) return;
@@ -696,11 +709,11 @@ function renderManage() {
       head.append(el("h2", "", `${sec.name} · ${items.length}`));
       if (sec.real) {
         const g = state.groups.find((x) => x.id === sec.id);
-        const up = iconBtn("↑", "Subir grupo", () => moveGroup(idx, idx - 1));
+        const up = iconBtn("↑", t("group.up"), () => moveGroup(idx, idx - 1));
         up.disabled = idx === 0;
-        const down = iconBtn("↓", "Descer grupo", () => moveGroup(idx, idx + 1));
+        const down = iconBtn("↓", t("group.down"), () => moveGroup(idx, idx + 1));
         down.disabled = idx === state.groups.length - 1;
-        head.append(up, down, iconBtn("✎", "Renomear grupo", () => renameGroup(g)), iconBtn("✕", "Excluir grupo", () => deleteGroup(g)));
+        head.append(up, down, iconBtn("✎", t("group.rename"), () => renameGroup(g)), iconBtn("✕", t("group.delete"), () => deleteGroup(g)));
       }
       block.append(head);
     }
@@ -724,9 +737,9 @@ function renderManage() {
     const info = el("div", "info");
     info.append(el("div", "name", h.name));
     li.append(info);
-    const r = el("button", "btn", "Restaurar");
-    r.onclick = () => { h.archived = false; save(); renderManage(); toast(`"${h.name}" restaurado.`); };
-    li.append(r, iconBtn("✕", "Excluir de vez", () => deleteHabit(h)));
+    const r = el("button", "btn", t("habits.restore"));
+    r.onclick = () => { h.archived = false; save(); renderManage(); toast(t("toast.restored", { name: h.name })); };
+    li.append(r, iconBtn("✕", t("habits.deleteForever"), () => deleteHabit(h)));
     al.append(li);
   }
 }
@@ -747,11 +760,11 @@ function manageRow(h) {
   const info = el("div", "info");
   info.append(el("div", "name", h.name));
   const meta = [scheduleText(h)];
-  if (h.target > 1) meta.push(`meta ${h.target}${h.unit ? " " + h.unit : ""}`);
+  if (h.target > 1) meta.push(t("habits.goal", { n: h.target }) + (h.unit ? " " + h.unit : ""));
   info.append(el("div", "meta", meta.join(" · ")));
   info.onclick = () => openHabitEditor(h);
   li.append(info);
-  li.append(iconBtn("✎", "Editar", () => openHabitEditor(h)));
+  li.append(iconBtn("✎", t("common.edit"), () => openHabitEditor(h)));
   return li;
 }
 // ---------------------------------------------------------------------
@@ -776,7 +789,7 @@ function applyOrder(ids) {
 function makeHandle(h, li, pool, rerender) {
   const handle = el("button", "handle", "⋮⋮");
   handle.type = "button";
-  handle.setAttribute("aria-label", `Mover ${h.name} (arraste ou use as setas)`);
+  handle.setAttribute("aria-label", t("handle.label", { name: h.name }));
   handle.addEventListener("pointerdown", (e) => startDrag(e, li, () => {
     applyOrder([...li.parentElement.querySelectorAll("li[data-id]")].map((x) => x.dataset.id));
     rerender();
@@ -838,7 +851,7 @@ function moveGroup(from, to) {
   renderManage();
 }
 async function newGroup() {
-  const name = await ask({ title: "Novo grupo", text: "Ex.: Manhã, Tarde, Noite, Trabalho…", input: "", ok: "Criar" });
+  const name = await ask({ title: t("group.newTitle"), text: t("group.newText"), input: "", ok: t("common.create") });
   if (!name) return null;
   const g = { id: uid(), name };
   state.groups.push(g);
@@ -846,11 +859,11 @@ async function newGroup() {
   return g;
 }
 async function renameGroup(g) {
-  const name = await ask({ title: "Renomear grupo", input: g.name, ok: "Salvar" });
+  const name = await ask({ title: t("group.renameTitle"), input: g.name, ok: t("common.save") });
   if (name) { g.name = name; save(); renderManage(); }
 }
 async function deleteGroup(g) {
-  const ok = await ask({ title: `Excluir o grupo "${g.name}"?`, text: "Os hábitos dele não são apagados, só ficam sem grupo.", ok: "Excluir", danger: true });
+  const ok = await ask({ title: t("group.deleteTitle", { name: g.name }), text: t("group.deleteText"), ok: t("common.delete"), danger: true });
   if (!ok) return;
   state.groups = state.groups.filter((x) => x.id !== g.id);
   state.habits.forEach((h) => { if (h.groupId === g.id) h.groupId = null; });
@@ -869,7 +882,7 @@ let draft = null;
 function openHabitEditor(h = null, presetName = "") {
   editing = h;
   draft = h ? { ...h, days: [...h.days] } : { ...habitDefaults(), name: presetName, color: COLORS[state.habits.length % COLORS.length] };
-  $("#habitDialogTitle").textContent = h ? "Editar hábito" : "Novo hábito";
+  $("#habitDialogTitle").textContent = h ? t("ed.edit") : t("ed.new");
   $("#editOnlyActions").hidden = !h;
   $("#fName").value = draft.name || "";
   $("#fEmoji").value = draft.emoji;
@@ -887,9 +900,9 @@ function fillGroupSelect(selected) {
   const sel = $("#fGroup");
   sel.innerHTML = "";
   const opt = (v, t) => { const o = el("option", "", t); o.value = v; return o; };
-  sel.append(opt("", "Sem grupo"));
+  sel.append(opt("", t("group.none")));
   state.groups.forEach((g) => sel.append(opt(g.id, g.name)));
-  sel.append(opt("__new", "+ Novo grupo…"));
+  sel.append(opt("__new", t("ed.newGroupOption")));
   sel.value = selected || "";
 }
 function renderEditorBits() {
@@ -908,7 +921,7 @@ function renderEditorBits() {
     const b = el("button", c === draft.color ? "on" : "");
     b.type = "button";
     b.style.setProperty("--s", c);
-    b.setAttribute("aria-label", "Cor " + c);
+    b.setAttribute("aria-label", t("ed.colorLabel", { c }));
     b.onclick = () => { draft.color = c; renderEditorBits(); };
     sw.append(b);
   }
@@ -917,13 +930,13 @@ function renderEditorBits() {
   for (let i = 0; i < 7; i++) {
     const d = (i + state.settings.weekStart) % 7;
     const on = !draft.days.length || draft.days.includes(d);
-    const b = el("button", on ? "on" : "", WD_NAME[d]);
+    const b = el("button", on ? "on" : "", wdName(d));
     b.type = "button";
     b.setAttribute("aria-pressed", on);
     b.onclick = () => {
       let days = draft.days.length ? [...draft.days] : [0, 1, 2, 3, 4, 5, 6];
       days = days.includes(d) ? days.filter((x) => x !== d) : [...days, d];
-      if (!days.length) return toast("Escolha pelo menos um dia.");
+      if (!days.length) return toast(t("toast.pickDay"));
       draft.days = days.length === 7 ? [] : days.sort();
       renderEditorBits();
     };
@@ -965,7 +978,7 @@ $("#habitForm").addEventListener("submit", (e) => {
   }
   save();
   $("#habitDialog").close();
-  toast(editing ? "Hábito atualizado." : `"${name}" criado.`);
+  toast(editing ? t("toast.updated") : t("toast.created", { name }));
   render();
 });
 $("#archiveHabitBtn").onclick = () => {
@@ -974,7 +987,7 @@ $("#archiveHabitBtn").onclick = () => {
   save();
   $("#habitDialog").close();
   render();
-  toast(`"${h.name}" arquivado.`, "Desfazer", () => { h.archived = false; save(); render(); });
+  toast(t("toast.archived", { name: h.name }), t("common.undo"), () => { h.archived = false; save(); render(); });
 };
 $("#deleteHabitBtn").onclick = () => { $("#habitDialog").close(); deleteHabit(editing); };
 
@@ -988,7 +1001,7 @@ function deleteHabit(h) {
   state.habits.splice(index, 1);
   save();
   render();
-  toast(`"${h.name}" excluído.`, "Desfazer", () => {
+  toast(t("toast.deleted", { name: h.name }), t("common.undo"), () => {
     state.habits.splice(index, 0, h);
     for (const [k, v] of Object.entries(removedLog)) (state.log[k] ||= {})[h.id] = v;
     save();
@@ -1000,14 +1013,16 @@ function deleteHabit(h) {
 // AJUSTES
 // ---------------------------------------------------------------------
 function renderSettings() {
+  $$("#langSeg button").forEach((b) => b.classList.toggle("on", b.dataset.value === state.settings.lang));
   $$("#themeSeg button").forEach((b) => b.classList.toggle("on", b.dataset.value === state.settings.theme));
   $$("#weekSeg button").forEach((b) => b.classList.toggle("on", +b.dataset.value === state.settings.weekStart));
   $("#setHideDone").checked = state.settings.hideDone;
   $("#setCelebrate").checked = state.settings.celebrate;
   const days = Object.keys(state.log).length;
-  $("#storageInfo").textContent = `${state.habits.length} hábito(s) · ${days} dia(s) registrados`;
+  $("#storageInfo").textContent = t("set.storageInfo", { h: state.habits.length, d: days });
   $("#installPanel").hidden = !installEvent;
 }
+$$("#langSeg button").forEach((b) => (b.onclick = () => { state.settings.lang = b.dataset.value; save(); render(); }));
 $$("#themeSeg button").forEach((b) => (b.onclick = () => { state.settings.theme = b.dataset.value; save(); render(); }));
 $$("#weekSeg button").forEach((b) => (b.onclick = () => { state.settings.weekStart = +b.dataset.value; save(); render(); }));
 $("#setHideDone").onchange = (e) => { state.settings.hideDone = e.target.checked; save(); };
@@ -1024,25 +1039,25 @@ function download(name, content, type) {
 }
 $("#exportJson").onclick = () => {
   download(`checklist-backup-${todayKey()}.json`, JSON.stringify(state, null, 2), "application/json");
-  toast("Backup exportado.");
+  toast(t("toast.backupExported"));
 };
 $("#exportCsv").onclick = () => {
   const hs = state.habits;
   const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
-  const rows = [["data", ...hs.map((h) => h.name), "anotação"].map(esc).join(";")];
+  const rows = [[t("csv.date"), ...hs.map((h) => h.name), t("csv.note")].map(esc).join(";")];
   const dates = [...new Set([...Object.keys(state.log), ...Object.keys(state.notes)])].sort();
   for (const k of dates) {
     const cells = hs.map((h) => {
       if (!scheduledOn(h, k)) return "";
       const v = rawVal(h, k);
-      if (v === "s") return "pulado";
+      if (v === "s") return t("csv.skipped");
       if (h.target > 1) return `${countOf(h, k)}/${h.target}`;
-      return isDone(h, k) ? "sim" : "não";
+      return isDone(h, k) ? t("csv.yes") : t("csv.no");
     });
     rows.push([k, ...cells, state.notes[k] || ""].map(esc).join(";"));
   }
   download(`checklist-${todayKey()}.csv`, "﻿" + rows.join("\n"), "text/csv;charset=utf-8");
-  toast("Planilha exportada.");
+  toast(t("toast.csvExported"));
 };
 $("#importInput").addEventListener("change", async (e) => {
   const file = e.target.files[0];
@@ -1055,24 +1070,24 @@ $("#importInput").addEventListener("change", async (e) => {
     else if (parsed && Array.isArray(parsed.habits)) data = normalize(parsed);
     else throw new Error();
   } catch {
-    return toast("Arquivo de backup inválido.");
+    return toast(t("toast.invalidBackup"));
   }
   const ok = await ask({
-    title: "Importar backup?",
-    text: `Ele tem ${data.habits.length} hábito(s). Seus dados atuais serão substituídos.`,
-    ok: "Importar", danger: true,
+    title: t("import.title"),
+    text: t("import.text", { n: data.habits.length }),
+    ok: t("import.ok"), danger: true,
   });
   if (!ok) return;
   state = data;
   save();
   render();
-  toast("Backup importado.");
+  toast(t("toast.imported"));
 });
 $("#resetAll").onclick = async () => {
   const ok = await ask({
-    title: "Apagar tudo?",
-    text: "Hábitos, histórico e anotações serão apagados deste navegador. Exporte um backup antes se quiser guardar.",
-    ok: "Apagar tudo", danger: true,
+    title: t("reset.title"),
+    text: t("reset.text"),
+    ok: t("reset.ok"), danger: true,
   });
   if (!ok) return;
   const settings = state.settings;
@@ -1080,7 +1095,7 @@ $("#resetAll").onclick = async () => {
   state.settings = settings;
   save();
   render();
-  toast("Tudo apagado.");
+  toast(t("toast.resetDone"));
 };
 
 // ---------------------------------------------------------------------
@@ -1121,17 +1136,17 @@ function ask({ title, text = "", input = null, ok = "OK", danger = false }) {
 // ---------------------------------------------------------------------
 let toastTimer;
 function toast(msg, actionLabel, action) {
-  const t = $("#toast");
-  t.innerHTML = "";
-  t.append(el("span", "", msg));
+  const box = $("#toast");
+  box.innerHTML = "";
+  box.append(el("span", "", msg));
   if (actionLabel) {
     const b = el("button", "", actionLabel);
-    b.onclick = () => { t.classList.remove("show"); action(); };
-    t.append(b);
+    b.onclick = () => { box.classList.remove("show"); action(); };
+    box.append(b);
   }
-  t.classList.add("show");
+  box.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("show"), actionLabel ? 5000 : 2500);
+  toastTimer = setTimeout(() => box.classList.remove("show"), actionLabel ? 5000 : 2500);
 }
 
 // ---------------------------------------------------------------------
@@ -1197,10 +1212,10 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
 // ---------------------------------------------------------------------
 let lastToday = todayKey();
 function checkDayChange() {
-  const t = todayKey();
-  if (t === lastToday) return;
-  if (viewDate === lastToday) viewDate = t;
-  lastToday = t;
+  const now = todayKey();
+  if (now === lastToday) return;
+  if (viewDate === lastToday) viewDate = now;
+  lastToday = now;
   wasPerfect = isPerfect(viewDate);
   render();
 }
@@ -1218,4 +1233,4 @@ window.addEventListener("storage", (e) => {
 // ---------------------------------------------------------------------
 wasPerfect = isPerfect(viewDate);
 route();
-if (loadProblem) toast("Não deu para ler os dados salvos. Uma cópia foi guardada; importe um backup se tiver.");
+if (loadProblem) toast(t("toast.loadProblem"));

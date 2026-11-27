@@ -21,20 +21,20 @@
     <section class="view" id="view-hoje" data-view="hoje">
       <header class="top">
         <div class="date-nav">
-          <button class="icon-btn big" id="prevDay" aria-label="Dia anterior">‹</button>
+          <button class="icon-btn big" id="prevDay" data-i18n-attr="aria-label:today.prev">‹</button>
           <div class="date-label">
-            <h1 id="dateTitle">Hoje</h1>
+            <h1 id="dateTitle"></h1>
             <p id="dateSub"></p>
           </div>
-          <button class="icon-btn big" id="nextDay" aria-label="Próximo dia">›</button>
+          <button class="icon-btn big" id="nextDay" data-i18n-attr="aria-label:today.next">›</button>
         </div>
         <div class="row-gap end">
-          <button class="text-btn" id="goToday" hidden>Ir para hoje</button>
-          <button class="text-btn" id="reorderToggle" hidden>Reordenar</button>
+          <button class="text-btn" id="goToday" data-i18n="today.goToday" hidden></button>
+          <button class="text-btn" id="reorderToggle" hidden></button>
         </div>
       </header>
 
-      <div class="week" id="weekStrip" role="tablist" aria-label="Dias da semana"></div>
+      <div class="week" id="weekStrip" role="tablist" data-i18n-attr="aria-label:today.weekLabel"></div>
 
       <div class="progress">
         <div class="progress-row">
@@ -46,139 +46,146 @@
 
       <div class="complete-banner" id="completeBanner" hidden>
         <span>🎉</span>
-        <div><strong>Dia completo!</strong><br><span class="muted" id="completeSub"></span></div>
+        <div><strong data-i18n="today.dayComplete"></strong><br><span class="muted" id="completeSub"></span></div>
       </div>
 
       <form class="quick-add" id="quickAdd" autocomplete="off">
-        <input id="quickInput" type="text" placeholder="Novo hábito…" maxlength="80" aria-label="Nome do novo hábito">
-        <button type="button" class="btn icon-only" id="quickDetails" title="Criar com detalhes (ícone, dias, meta…)" aria-label="Criar hábito com detalhes">
+        <input id="quickInput" type="text" maxlength="80" data-i18n-attr="placeholder:today.quickPlaceholder,aria-label:today.quickLabel">
+        <button type="button" class="btn icon-only" id="quickDetails" data-i18n-attr="title:today.detailsTitle,aria-label:today.detailsLabel">
           <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
         </button>
-        <button type="submit" class="btn primary">Adicionar</button>
+        <button type="submit" class="btn primary" data-i18n="today.add"></button>
       </form>
 
-      <p class="hint reorder-hint" id="reorderHint" hidden>Arraste pela alça <span class="kbd">⋮⋮</span> para mudar a ordem. Quando terminar, toque em <strong>Concluir</strong>.</p>
+      <p class="hint reorder-hint" id="reorderHint" data-i18n-html="today.reorderHint" hidden></p>
       <div id="todayList"></div>
 
       <div class="empty" id="todayEmpty" hidden></div>
 
       <div class="day-note">
-        <label for="dayNote">Anotação do dia</label>
-        <textarea id="dayNote" rows="2" placeholder="Como foi o dia? Algo para lembrar…"></textarea>
+        <label for="dayNote" data-i18n="today.note"></label>
+        <textarea id="dayNote" rows="2" data-i18n-attr="placeholder:today.notePlaceholder"></textarea>
       </div>
     </section>
 
     <!-- ================= ESTATÍSTICAS ================= -->
     <section class="view" id="view-estatisticas" data-view="estatisticas" hidden>
-      <header class="top"><h1>Estatísticas</h1></header>
+      <header class="top"><h1 data-i18n="stats.title"></h1></header>
 
       <div class="cards" id="statCards"></div>
 
       <div class="panel">
         <div class="panel-head">
-          <button class="icon-btn" id="prevMonth" aria-label="Mês anterior">‹</button>
+          <button class="icon-btn" id="prevMonth" data-i18n-attr="aria-label:stats.prevMonth">‹</button>
           <h2 id="monthTitle"></h2>
-          <button class="icon-btn" id="nextMonth" aria-label="Próximo mês">›</button>
+          <button class="icon-btn" id="nextMonth" data-i18n-attr="aria-label:stats.nextMonth">›</button>
         </div>
         <div class="calendar" id="calendar"></div>
         <div class="legend">
-          <span>Menos</span><i class="lv lv0"></i><i class="lv lv1"></i><i class="lv lv2"></i><i class="lv lv3"></i><i class="lv lv4"></i><span>Mais</span>
+          <span data-i18n="stats.less"></span><i class="lv lv0"></i><i class="lv lv1"></i><i class="lv lv2"></i><i class="lv lv3"></i><i class="lv lv4"></i><span data-i18n="stats.more"></span>
         </div>
       </div>
 
-      <h2 class="section-title">Por hábito</h2>
+      <h2 class="section-title" data-i18n="stats.byHabit"></h2>
       <div id="habitStats"></div>
     </section>
 
     <!-- ================= HÁBITOS ================= -->
     <section class="view" id="view-habitos" data-view="habitos" hidden>
       <header class="top">
-        <h1>Hábitos</h1>
+        <h1 data-i18n="habits.title"></h1>
         <div class="row-gap">
-          <button class="btn" id="newGroupBtn">+ Grupo</button>
-          <button class="btn primary" id="newHabitBtn">+ Hábito</button>
+          <button class="btn" id="newGroupBtn" data-i18n="habits.newGroup"></button>
+          <button class="btn primary" id="newHabitBtn" data-i18n="habits.newHabit"></button>
         </div>
       </header>
-      <p class="hint">Arraste pela alça <span class="kbd">⋮⋮</span> para mudar a ordem. Toque em um hábito para editar.</p>
+      <p class="hint" data-i18n-html="habits.hint"></p>
       <div id="manageList"></div>
-      <div class="empty" id="manageEmpty" hidden>Nenhum hábito ainda. Crie o primeiro no botão <strong>+ Hábito</strong>.</div>
+      <div class="empty" id="manageEmpty" data-i18n-html="habits.empty" hidden></div>
       <details class="archived" id="archivedBox" hidden>
-        <summary>Arquivados <span id="archivedCount"></span></summary>
+        <summary><span data-i18n="habits.archived"></span> <span id="archivedCount"></span></summary>
         <ul class="manage-list" id="archivedList"></ul>
       </details>
     </section>
 
     <!-- ================= AJUSTES ================= -->
     <section class="view" id="view-ajustes" data-view="ajustes" hidden>
-      <header class="top"><h1>Ajustes</h1></header>
+      <header class="top"><h1 data-i18n="set.title"></h1></header>
 
       <div class="panel settings">
-        <h2>Aparência</h2>
+        <h2 data-i18n="set.appearance"></h2>
         <div class="setting">
-          <span>Tema</span>
-          <div class="segmented" id="themeSeg">
-            <button data-value="auto">Automático</button>
-            <button data-value="light">Claro</button>
-            <button data-value="dark">Escuro</button>
+          <span data-i18n="set.language"></span>
+          <div class="segmented" id="langSeg">
+            <button data-value="pt" lang="pt-BR">Português</button>
+            <button data-value="en" lang="en">English</button>
           </div>
         </div>
         <div class="setting">
-          <span>Semana começa no</span>
+          <span data-i18n="set.theme"></span>
+          <div class="segmented" id="themeSeg">
+            <button data-value="auto" data-i18n="set.auto"></button>
+            <button data-value="light" data-i18n="set.light"></button>
+            <button data-value="dark" data-i18n="set.dark"></button>
+          </div>
+        </div>
+        <div class="setting">
+          <span data-i18n="set.weekStart"></span>
           <div class="segmented" id="weekSeg">
-            <button data-value="0">Domingo</button>
-            <button data-value="1">Segunda</button>
+            <button data-value="0" data-i18n="set.sunday"></button>
+            <button data-value="1" data-i18n="set.monday"></button>
           </div>
         </div>
       </div>
 
       <div class="panel settings">
-        <h2>Checklist</h2>
+        <h2 data-i18n="set.checklist"></h2>
         <label class="setting switch-row">
-          <span>Esconder hábitos concluídos<small>Somem da lista assim que você marca</small></span>
+          <span><span data-i18n="set.hideDone"></span><small data-i18n="set.hideDoneHint"></small></span>
           <input type="checkbox" class="switch" id="setHideDone">
         </label>
         <label class="setting switch-row">
-          <span>Comemorar dia completo<small>Confete ao concluir tudo</small></span>
+          <span><span data-i18n="set.celebrate"></span><small data-i18n="set.celebrateHint"></small></span>
           <input type="checkbox" class="switch" id="setCelebrate">
         </label>
       </div>
 
       <div class="panel settings" id="installPanel" hidden>
-        <h2>Instalar</h2>
+        <h2 data-i18n="set.install"></h2>
         <div class="setting">
-          <span>Use como app, com ícone na tela inicial e funcionando offline</span>
-          <button class="btn primary" id="installBtn">Instalar</button>
+          <span data-i18n="set.installText"></span>
+          <button class="btn primary" id="installBtn" data-i18n="set.installBtn"></button>
         </div>
       </div>
 
       <div class="panel settings">
-        <h2>Seus dados</h2>
-        <p class="hint">Tudo fica salvo só neste navegador. Exporte um backup de vez em quando.</p>
+        <h2 data-i18n="set.data"></h2>
+        <p class="hint" data-i18n="set.dataHint"></p>
         <div class="setting-buttons">
-          <button class="btn" id="exportJson">Exportar backup</button>
-          <label class="btn">Importar backup<input type="file" id="importInput" accept="application/json,.json" hidden></label>
-          <button class="btn" id="exportCsv">Exportar planilha (CSV)</button>
-          <button class="btn danger" id="resetAll">Apagar tudo</button>
+          <button class="btn" id="exportJson" data-i18n="set.exportJson"></button>
+          <label class="btn"><span data-i18n="set.importJson"></span><input type="file" id="importInput" accept="application/json,.json" hidden></label>
+          <button class="btn" id="exportCsv" data-i18n="set.exportCsv"></button>
+          <button class="btn danger" id="resetAll" data-i18n="set.reset"></button>
         </div>
       </div>
 
-      <p class="about">Checklist Diário · <span id="storageInfo"></span></p>
+      <p class="about"><span data-i18n="app.title"></span> · <span id="storageInfo"></span></p>
     </section>
   </div>
 
   <!-- ================= BARRA DE ABAS ================= -->
-  <nav class="tabbar" aria-label="Navegação">
+  <nav class="tabbar" data-i18n-attr="aria-label:nav.label">
     <a href="#hoje" data-tab="hoje">
-      <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Hoje</span>
+      <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span data-i18n="nav.today"></span>
     </a>
     <a href="#estatisticas" data-tab="estatisticas">
-      <svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V4M19 20v-6"/></svg><span>Estatísticas</span>
+      <svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V4M19 20v-6"/></svg><span data-i18n="nav.stats"></span>
     </a>
     <a href="#habitos" data-tab="habitos">
-      <svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg><span>Hábitos</span>
+      <svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg><span data-i18n="nav.habits"></span>
     </a>
     <a href="#ajustes" data-tab="ajustes">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span>Ajustes</span>
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span data-i18n="nav.settings"></span>
     </a>
   </nav>
 
@@ -186,73 +193,73 @@
   <dialog class="sheet" id="habitDialog">
     <form id="habitForm" method="dialog" autocomplete="off">
       <header class="sheet-head">
-        <h2 id="habitDialogTitle">Novo hábito</h2>
-        <button type="button" class="icon-btn" data-close aria-label="Fechar">✕</button>
+        <h2 id="habitDialogTitle"></h2>
+        <button type="button" class="icon-btn" data-close data-i18n-attr="aria-label:common.close">✕</button>
       </header>
 
       <div class="sheet-body">
         <div class="field name-field">
-          <button type="button" class="emoji-btn" id="emojiPreview" aria-label="Escolher ícone">＋</button>
-          <input name="name" id="fName" required maxlength="80" placeholder="Nome do hábito" aria-label="Nome do hábito">
+          <button type="button" class="emoji-btn" id="emojiPreview" data-i18n-attr="aria-label:ed.pickIcon">＋</button>
+          <input name="name" id="fName" required maxlength="80" data-i18n-attr="placeholder:ed.name,aria-label:ed.name">
         </div>
 
         <div class="field">
-          <span class="label">Ícone</span>
+          <span class="label" data-i18n="ed.icon"></span>
           <div class="emoji-grid" id="emojiGrid"></div>
-          <input name="emoji" id="fEmoji" maxlength="8" placeholder="Ou digite/cole um emoji" class="small-input">
+          <input name="emoji" id="fEmoji" maxlength="8" class="small-input" data-i18n-attr="placeholder:ed.emojiPlaceholder">
         </div>
 
         <div class="field">
-          <span class="label">Cor</span>
+          <span class="label" data-i18n="ed.color"></span>
           <div class="swatches" id="colorSwatches"></div>
         </div>
 
         <div class="field">
-          <label class="label" for="fGroup">Grupo</label>
+          <label class="label" for="fGroup" data-i18n="ed.group"></label>
           <select name="group" id="fGroup"></select>
         </div>
 
         <div class="field">
-          <span class="label">Repetir</span>
+          <span class="label" data-i18n="ed.repeat"></span>
           <div class="day-chips" id="dayChips"></div>
           <div class="chip-shortcuts">
-            <button type="button" class="link-btn" data-days="all">Todo dia</button>
-            <button type="button" class="link-btn" data-days="weekdays">Dias úteis</button>
-            <button type="button" class="link-btn" data-days="weekend">Fim de semana</button>
+            <button type="button" class="link-btn" data-days="all" data-i18n="sched.everyDay"></button>
+            <button type="button" class="link-btn" data-days="weekdays" data-i18n="sched.weekdays"></button>
+            <button type="button" class="link-btn" data-days="weekend" data-i18n="sched.weekend"></button>
           </div>
         </div>
 
         <div class="field two">
           <div>
-            <label class="label" for="fTarget">Meta por dia</label>
+            <label class="label" for="fTarget" data-i18n="ed.target"></label>
             <input type="number" name="target" id="fTarget" min="1" max="999" value="1" inputmode="numeric">
           </div>
           <div>
-            <label class="label" for="fUnit">Unidade</label>
-            <input name="unit" id="fUnit" maxlength="20" placeholder="copos, páginas, min…">
+            <label class="label" for="fUnit" data-i18n="ed.unit"></label>
+            <input name="unit" id="fUnit" maxlength="20" data-i18n-attr="placeholder:ed.unitPlaceholder">
           </div>
         </div>
-        <p class="hint tight">Com meta maior que 1, você vai somando ao longo do dia (ex.: 8 copos de água).</p>
+        <p class="hint tight" data-i18n="ed.targetHint"></p>
 
         <div class="field">
-          <label class="label" for="fNote">Anotação</label>
-          <input name="note" id="fNote" maxlength="120" placeholder="Ex.: logo depois do café">
+          <label class="label" for="fNote" data-i18n="ed.note"></label>
+          <input name="note" id="fNote" maxlength="120" data-i18n-attr="placeholder:ed.notePlaceholder">
         </div>
 
         <div class="field">
-          <label class="label" for="fStart">Começou em</label>
+          <label class="label" for="fStart" data-i18n="ed.start"></label>
           <input type="date" name="start" id="fStart">
         </div>
       </div>
 
       <footer class="sheet-foot">
         <div class="row-gap" id="editOnlyActions">
-          <button type="button" class="btn" id="archiveHabitBtn">Arquivar</button>
-          <button type="button" class="btn danger" id="deleteHabitBtn">Excluir</button>
+          <button type="button" class="btn" id="archiveHabitBtn" data-i18n="ed.archive"></button>
+          <button type="button" class="btn danger" id="deleteHabitBtn" data-i18n="common.delete"></button>
         </div>
         <div class="row-gap end">
-          <button type="button" class="btn" data-close>Cancelar</button>
-          <button type="submit" class="btn primary">Salvar</button>
+          <button type="button" class="btn" data-close data-i18n="common.cancel"></button>
+          <button type="submit" class="btn primary" data-i18n="common.save"></button>
         </div>
       </footer>
     </form>
@@ -263,7 +270,7 @@
     <div class="sheet-body">
       <h2 id="actionTitle"></h2>
       <div class="action-list" id="actionList"></div>
-      <button class="btn block" data-close>Cancelar</button>
+      <button class="btn block" data-close data-i18n="common.cancel"></button>
     </div>
   </dialog>
 
@@ -274,7 +281,7 @@
       <p id="askText" class="muted"></p>
       <input id="askInput" maxlength="40" hidden>
       <div class="row-gap end">
-        <button type="button" class="btn" id="askCancel">Cancelar</button>
+        <button type="button" class="btn" id="askCancel" data-i18n="common.cancel"></button>
         <button type="submit" class="btn primary" id="askOk">OK</button>
       </div>
     </form>
@@ -283,6 +290,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <canvas id="confetti" aria-hidden="true"></canvas>
 
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
