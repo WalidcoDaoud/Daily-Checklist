@@ -109,17 +109,25 @@ function isV1(d) {
     Object.values(d.log).every((v) => Array.isArray(v));
 }
 function load() {
+  let raw = null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    raw = localStorage.getItem(STORAGE_KEY);
     if (raw) return normalize(JSON.parse(raw));
     const old = localStorage.getItem(OLD_KEY);
     if (old) {
       const parsed = JSON.parse(old);
-      if (isV1(parsed)) return migrateV1(parsed);
+      if (isV1(parsed)) { needsSave = true; return migrateV1(parsed); }
     }
-  } catch {}
+  } catch {
+    // Dados ilegíveis: guarda uma cópia antes de qualquer coisa, para não perder nada.
+    if (raw) {
+      try { localStorage.setItem(`${STORAGE_KEY}-corrompido-${Date.now()}`, raw); } catch {}
+      loadProblem = true;
+    }
+  }
   return defaultState();
 }
+let needsSave = false, loadProblem = false;
 let storageOk = true;
 function save() {
   try {
@@ -133,7 +141,7 @@ function save() {
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 let state = load();
-save(); // grava já no formato novo (útil após migração)
+if (needsSave) save(); // após migrar da versão 1, grava já no formato novo
 
 // ---------------------------------------------------------------------
 // Regras dos hábitos
@@ -411,7 +419,7 @@ function todayRow(h) {
   if (sub.length) main.append(el("div", "row-sub", sub.join(" · ")));
   main.onclick = () => {
     if (skipped) return openRowMenu(h);
-    if (h.target > 1) setVal(h, k, Math.min(h.target, c + 1) === c ? 0 : c + 1);
+    if (h.target > 1) setVal(h, k, c >= h.target ? 0 : c + 1);
     else setVal(h, k, done ? 0 : 1);
     afterCheck();
   };
@@ -486,6 +494,10 @@ $("#nextDay").onclick = () => {
 };
 $("#goToday").onclick = () => { viewDate = todayKey(); wasPerfect = isPerfect(viewDate); renderToday(); };
 
+// Abre o editor completo, aproveitando o que já foi digitado no campo rápido.
+$("#quickDetails").onclick = () => {
+  openHabitEditor(null, $("#quickInput").value.trim());
+};
 $("#quickAdd").addEventListener("submit", (e) => {
   e.preventDefault();
   const name = $("#quickInput").value.trim();
@@ -501,16 +513,23 @@ $("#quickAdd").addEventListener("submit", (e) => {
   toast(`"${name}" adicionado.`, "Detalhes", () => openHabitEditor(state.habits[state.habits.length - 1]));
 });
 
-let noteTimer;
+let noteTimer, pendingNote = null;
+function flushNote() {
+  clearTimeout(noteTimer);
+  if (!pendingNote) return;
+  const { k, v } = pendingNote;
+  pendingNote = null;
+  if (v.trim()) state.notes[k] = v;
+  else delete state.notes[k];
+  save();
+}
 $("#dayNote").addEventListener("input", (e) => {
   clearTimeout(noteTimer);
-  const k = viewDate, v = e.target.value;
-  noteTimer = setTimeout(() => {
-    if (v.trim()) state.notes[k] = v;
-    else delete state.notes[k];
-    save();
-  }, 400);
+  pendingNote = { k: viewDate, v: e.target.value };
+  noteTimer = setTimeout(flushNote, 400);
 });
+$("#dayNote").addEventListener("blur", flushNote);
+window.addEventListener("pagehide", flushNote);
 
 // ---------------------------------------------------------------------
 // ESTATÍSTICAS
@@ -805,9 +824,9 @@ $("#newHabitBtn").onclick = () => openHabitEditor();
 let editing = null; // hábito sendo editado (null = novo)
 let draft = null;
 
-function openHabitEditor(h = null) {
+function openHabitEditor(h = null, presetName = "") {
   editing = h;
-  draft = h ? { ...h, days: [...h.days] } : { ...habitDefaults(), color: COLORS[state.habits.length % COLORS.length] };
+  draft = h ? { ...h, days: [...h.days] } : { ...habitDefaults(), name: presetName, color: COLORS[state.habits.length % COLORS.length] };
   $("#habitDialogTitle").textContent = h ? "Editar hábito" : "Novo hábito";
   $("#editOnlyActions").hidden = !h;
   $("#fName").value = draft.name || "";
@@ -898,7 +917,10 @@ $("#habitForm").addEventListener("submit", (e) => {
     createdAt: $("#fStart").value && $("#fStart").value <= todayKey() ? $("#fStart").value : draft.createdAt,
   });
   if (editing) Object.assign(editing, draft);
-  else state.habits.push({ ...draft, id: uid() });
+  else {
+    state.habits.push({ ...draft, id: uid() });
+    $("#quickInput").value = "";
+  }
   save();
   $("#habitDialog").close();
   toast(editing ? "Hábito atualizado." : `"${name}" criado.`);
@@ -1141,7 +1163,10 @@ function checkDayChange() {
   render();
 }
 setInterval(checkDayChange, 60000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) checkDayChange(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) flushNote();
+  else checkDayChange();
+});
 window.addEventListener("storage", (e) => {
   if (e.key === STORAGE_KEY) { state = load(); render(); }
 });
@@ -1151,3 +1176,4 @@ window.addEventListener("storage", (e) => {
 // ---------------------------------------------------------------------
 wasPerfect = isPerfect(viewDate);
 route();
+if (loadProblem) toast("Não deu para ler os dados salvos. Uma cópia foi guardada; importe um backup se tiver.");

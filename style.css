@@ -135,6 +135,8 @@ textarea { resize: vertical; min-height: 60px; }
 
 .quick-add { display: flex; gap: 8px; margin-bottom: 18px; }
 .quick-add input { flex: 1; min-width: 0; }
+.btn.icon-only { padding: 0 11px; }
+.btn.icon-only svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 
 /* ============ Lista de hoje ============ */
 .group-title {
@@ -209,6 +211,7 @@ textarea { resize: vertical; min-height: 60px; }
   aspect-ratio: 1; border: 0; border-radius: 9px; cursor: pointer; font-size: .82rem; font-weight: 600;
   background: var(--line-2); color: var(--text); font-variant-numeric: tabular-nums;
 }
+@media (min-width: 560px) { .calendar button { aspect-ratio: auto; height: 46px; } }
 .calendar button:disabled { cursor: default; background: transparent; color: var(--muted); opacity: .5; }
 .calendar button.today { outline: 2px solid var(--accent); outline-offset: -2px; }
 .lv0 { background: var(--line-2) !important; }
