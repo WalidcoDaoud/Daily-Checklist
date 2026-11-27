@@ -253,6 +253,7 @@ let currentView = "hoje";
 function route() {
   const v = location.hash.slice(1);
   currentView = VIEWS.includes(v) ? v : "hoje";
+  if (currentView !== "hoje") reorderMode = false;
   $$(".view").forEach((s) => (s.hidden = s.dataset.view !== currentView));
   $$(".tabbar a").forEach((a) => a.classList.toggle("on", a.dataset.tab === currentView));
   render();
@@ -281,6 +282,7 @@ function applyTheme() {
 // HOJE
 // ---------------------------------------------------------------------
 let viewDate = todayKey();
+let reorderMode = false; // modo "Reordenar" da aba Hoje
 const CHECK_SVG = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
 function renderToday() {
@@ -299,6 +301,10 @@ function renderToday() {
   renderWeekStrip();
 
   const hs = habitsOn(viewDate);
+  if (hs.length < 2) reorderMode = false;
+  $("#reorderToggle").hidden = hs.length < 2;
+  $("#reorderToggle").textContent = reorderMode ? "Concluir" : "Reordenar";
+  $("#reorderHint").hidden = !reorderMode;
   const stats = dayStats(viewDate);
   const pct = stats.pct == null ? 0 : Math.round(stats.pct * 100);
   $("#progressText").textContent = stats.total ? `${stats.done} de ${stats.total} concluídos` : "";
@@ -318,7 +324,7 @@ function renderToday() {
   // Lista agrupada
   const wrap = $("#todayList");
   wrap.innerHTML = "";
-  const hide = state.settings.hideDone;
+  const hide = state.settings.hideDone && !reorderMode;
   const sections = [...state.groups.map((g) => ({ id: g.id, name: g.name })), { id: null, name: "Outros" }];
   const useHeaders = state.groups.length > 0;
   let shown = 0;
@@ -387,9 +393,22 @@ function renderWeekStrip() {
   }
 }
 
+// Linha simplificada do modo "Reordenar": só alça, ícone e nome.
+function reorderRow(h) {
+  const li = el("li", "row reorder");
+  li.dataset.id = h.id;
+  li.style.setProperty("--c", h.color);
+  li.append(makeHandle(h, li, () => habitsOn(viewDate).filter((x) => x.groupId === h.groupId), renderToday));
+  if (h.emoji) li.append(el("span", "emoji", h.emoji));
+  li.append(el("span", "name", h.name));
+  return li;
+}
+
 function todayRow(h) {
+  if (reorderMode) return reorderRow(h);
   const k = viewDate;
   const li = el("li", "row");
+  li.dataset.id = h.id;
   li.style.setProperty("--c", h.color);
   const done = isDone(h, k), skipped = isSkipped(h, k), c = countOf(h, k);
   li.classList.toggle("done", done);
@@ -493,6 +512,11 @@ $("#nextDay").onclick = () => {
   if (viewDate < todayKey()) { viewDate = shiftKey(viewDate, 1); wasPerfect = isPerfect(viewDate); renderToday(); }
 };
 $("#goToday").onclick = () => { viewDate = todayKey(); wasPerfect = isPerfect(viewDate); renderToday(); };
+$("#reorderToggle").onclick = () => {
+  reorderMode = !reorderMode;
+  renderToday();
+  if (!reorderMode) toast("Ordem salva.");
+};
 
 // Abre o editor completo, aproveitando o que já foi digitado no campo rápido.
 $("#quickDetails").onclick = () => {
@@ -718,14 +742,7 @@ function manageRow(h) {
   const li = el("li", "mrow");
   li.dataset.id = h.id;
   li.style.setProperty("--c", h.color);
-  const handle = el("button", "handle", "⋮⋮");
-  handle.type = "button";
-  handle.setAttribute("aria-label", "Arrastar para reordenar");
-  handle.addEventListener("pointerdown", (e) => startDrag(e, li));
-  handle.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); nudgeHabit(h, e.key === "ArrowUp" ? -1 : 1); }
-  });
-  li.append(handle);
+  li.append(makeHandle(h, li, () => state.habits.filter((x) => x.groupId === h.groupId && !x.archived), renderManage));
   li.append(el("span", "emoji", h.emoji || "•"));
   const info = el("div", "info");
   info.append(el("div", "name", h.name));
@@ -737,20 +754,49 @@ function manageRow(h) {
   li.append(iconBtn("✎", "Editar", () => openHabitEditor(h)));
   return li;
 }
-// Move com o teclado (setas) dentro do mesmo grupo.
-function nudgeHabit(h, dir) {
-  const same = state.habits.filter((x) => x.groupId === h.groupId && !x.archived);
-  const i = same.indexOf(h), j = i + dir;
-  if (j < 0 || j >= same.length) return;
-  const a = state.habits.indexOf(h), b = state.habits.indexOf(same[j]);
-  [state.habits[a], state.habits[b]] = [state.habits[b], state.habits[a]];
+// ---------------------------------------------------------------------
+// Reordenar (usado na aba Hoje e na aba Hábitos)
+// ---------------------------------------------------------------------
+
+// Aplica a nova ordem aos hábitos listados. Os que não estão na lista
+// (de outros dias da semana, arquivados...) continuam exatamente onde estavam.
+function applyOrder(ids) {
+  const set = new Set(ids);
+  const byId = new Map(state.habits.map((h) => [h.id, h]));
+  const slots = [];
+  state.habits.forEach((h, i) => { if (set.has(h.id)) slots.push(i); });
+  const next = [...state.habits];
+  ids.forEach((id, n) => { next[slots[n]] = byId.get(id); });
+  state.habits = next;
   save();
-  renderManage();
-  $(`.mrow[data-id="${h.id}"] .handle`)?.focus();
+}
+
+// Alça ⋮⋮: arrastar com mouse/dedo ou usar as setas ↑ ↓ do teclado.
+// pool(): hábitos da mesma lista, na ordem exibida. rerender(): redesenha a tela.
+function makeHandle(h, li, pool, rerender) {
+  const handle = el("button", "handle", "⋮⋮");
+  handle.type = "button";
+  handle.setAttribute("aria-label", `Mover ${h.name} (arraste ou use as setas)`);
+  handle.addEventListener("pointerdown", (e) => startDrag(e, li, () => {
+    applyOrder([...li.parentElement.querySelectorAll("li[data-id]")].map((x) => x.dataset.id));
+    rerender();
+  }));
+  handle.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    const list = pool(), i = list.indexOf(h), j = i + (e.key === "ArrowUp" ? -1 : 1);
+    if (i < 0 || j < 0 || j >= list.length) return;
+    const ids = list.map((x) => x.id);
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    applyOrder(ids);
+    rerender();
+    $(`.view:not([hidden]) li[data-id="${h.id}"] .handle`)?.focus();
+  });
+  return handle;
 }
 
 // Arrastar para reordenar (mouse e toque), dentro da mesma lista.
-function startDrag(e, li) {
+function startDrag(e, li, onDrop) {
   if (e.button > 0) return;
   e.preventDefault();
   const list = li.parentElement;
@@ -777,11 +823,7 @@ function startDrag(e, li) {
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
     window.removeEventListener("pointercancel", onUp);
-    const order = $$("#manageList .mrow").map((x) => x.dataset.id);
-    const pos = (h) => (order.includes(h.id) ? order.indexOf(h.id) : order.length + state.habits.indexOf(h));
-    state.habits.sort((a, b) => pos(a) - pos(b));
-    save();
-    renderManage();
+    onDrop();
   };
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);

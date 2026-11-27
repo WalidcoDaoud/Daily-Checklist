@@ -28,7 +28,10 @@
           </div>
           <button class="icon-btn big" id="nextDay" aria-label="Próximo dia">›</button>
         </div>
-        <button class="text-btn" id="goToday" hidden>Ir para hoje</button>
+        <div class="row-gap end">
+          <button class="text-btn" id="goToday" hidden>Ir para hoje</button>
+          <button class="text-btn" id="reorderToggle" hidden>Reordenar</button>
+        </div>
       </header>
 
       <div class="week" id="weekStrip" role="tablist" aria-label="Dias da semana"></div>
@@ -54,6 +57,7 @@
         <button type="submit" class="btn primary">Adicionar</button>
       </form>
 
+      <p class="hint reorder-hint" id="reorderHint" hidden>Arraste pela alça <span class="kbd">⋮⋮</span> para mudar a ordem. Quando terminar, toque em <strong>Concluir</strong>.</p>
       <div id="todayList"></div>
 
       <div class="empty" id="todayEmpty" hidden></div>
