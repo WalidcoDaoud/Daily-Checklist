@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Checklist Diário</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <header class="top">
+      <div class="date-nav">
+        <button class="icon-btn" id="prevDay" aria-label="Dia anterior">‹</button>
+        <div class="date-label">
+          <h1 id="dateTitle">Hoje</h1>
+          <p id="dateSub"></p>
+        </div>
+        <button class="icon-btn" id="nextDay" aria-label="Próximo dia">›</button>
+      </div>
+      <button class="text-btn" id="toggleEdit">Editar</button>
+    </header>
+
+    <section class="progress">
+      <div class="progress-row">
+        <span id="progressText">0 de 0</span>
+        <span id="progressPct">0%</span>
+      </div>
+      <div class="bar"><div class="bar-fill" id="barFill"></div></div>
+    </section>
+
+    <form class="add" id="addForm" autocomplete="off">
+      <input id="addInput" type="text" placeholder="Novo hábito… (ex: Beber 2L de água)" maxlength="80">
+      <button type="submit">Adicionar</button>
+    </form>
+
+    <ul class="list" id="list"></ul>
+
+    <p class="empty" id="empty">Nenhum hábito ainda. Adicione o primeiro acima.</p>
+
+    <footer class="foot">
+      <button class="text-btn" id="exportBtn">Exportar backup</button>
+      <label class="text-btn">
+        Importar backup
+        <input type="file" id="importInput" accept="application/json" hidden>
+      </label>
+    </footer>
+  </main>
+
+  <template id="itemTpl">
+    <li class="item">
+      <button class="handle" aria-label="Arrastar para reordenar" title="Arraste para reordenar">⋮⋮</button>
+      <label class="check">
+        <input type="checkbox">
+        <span class="box"></span>
+        <span class="name"></span>
+      </label>
+      <span class="streak" title="Dias seguidos"></span>
+      <div class="edit-actions">
+        <button class="icon-btn up" aria-label="Mover para cima">↑</button>
+        <button class="icon-btn down" aria-label="Mover para baixo">↓</button>
+        <button class="icon-btn rename" aria-label="Renomear">✎</button>
+        <button class="icon-btn del" aria-label="Excluir">✕</button>
+      </div>
+    </li>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>
