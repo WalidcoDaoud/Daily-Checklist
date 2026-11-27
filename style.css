@@ -353,7 +353,9 @@ dialog[open] { animation: pop .18s ease; }
 .day-chips { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
 .day-chips button { padding: 9px 0; border-radius: 10px; border: 1px solid var(--line); background: var(--card); cursor: pointer; font-size: .85rem; font-weight: 600; color: var(--muted); }
 .day-chips button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.chip-shortcuts { display: flex; gap: 14px; margin-top: 8px; }
+.chip-shortcuts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 8px; }
+.field.two input[type="date"] { min-width: 0; }
+@media (max-width: 480px) { .field.two.dates { grid-template-columns: 1fr; gap: 14px; } }
 
 .action-list { display: flex; flex-direction: column; gap: 6px; }
 .action-list button { text-align: left; justify-content: flex-start; }

@@ -5,7 +5,8 @@
 //   version: 2,
 //   settings: { lang, theme, weekStart, hideDone, celebrate },
 //   groups:   [{ id, name }],
-//   habits:   [{ id, name, emoji, color, groupId, days[], target, unit, note, archived, createdAt }],
+//   habits:   [{ id, name, emoji, color, groupId, days[], target, unit, note, archived,
+//                createdAt (dia em que começa, pode ser no futuro), endAt (último dia ou null) }],
 //   log:      { "AAAA-MM-DD": { habitId: número feito | "s" (pulado) } },
 //   notes:    { "AAAA-MM-DD": "texto" }
 // }
@@ -70,7 +71,7 @@ function defaultState() {
 function habitDefaults() {
   return {
     emoji: "", color: COLORS[0], groupId: null, days: [], target: 1,
-    unit: "", note: "", archived: false, createdAt: todayKey(),
+    unit: "", note: "", archived: false, createdAt: todayKey(), endAt: null,
   };
 }
 function normalize(d) {
@@ -83,6 +84,9 @@ function normalize(d) {
     const x = { ...habitDefaults(), ...h };
     x.days = Array.isArray(x.days) ? x.days.filter((n) => n >= 0 && n <= 6) : [];
     x.target = Math.max(1, Math.min(999, parseInt(x.target, 10) || 1));
+    const isDateKey = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+    if (!isDateKey(x.createdAt)) x.createdAt = todayKey();
+    if (!isDateKey(x.endAt) || x.endAt < x.createdAt) x.endAt = null;
     if (!groupIds.has(x.groupId)) x.groupId = null;
     return x;
   });
@@ -147,7 +151,9 @@ if (needsSave) save(); // após migrar da versão 1, grava já no formato novo
 // ---------------------------------------------------------------------
 // Regras dos hábitos
 // ---------------------------------------------------------------------
-const scheduledOn = (h, k) => k >= h.createdAt && (!h.days.length || h.days.includes(weekday(k)));
+// O hábito vale de createdAt (início) até endAt (fim, opcional), nos dias da semana escolhidos.
+const scheduledOn = (h, k) =>
+  k >= h.createdAt && (!h.endAt || k <= h.endAt) && (!h.days.length || h.days.includes(weekday(k)));
 const activeHabits = () => state.habits.filter((h) => !h.archived);
 const habitsOn = (k) => activeHabits().filter((h) => scheduledOn(h, k));
 const rawVal = (h, k) => state.log[k]?.[h.id];
@@ -242,6 +248,21 @@ function scheduleText(h) {
   if (d.length === 5 && [1, 2, 3, 4, 5].every((x) => d.includes(x))) return t("sched.weekdays");
   if (d.length === 2 && d.includes(0) && d.includes(6)) return t("sched.weekend");
   return d.map(wdName).join(", ");
+}
+// Data curta no idioma atual ("1 de dez." / "Dec 1"); mostra o ano se não for o atual.
+function fmtDate(k) {
+  const d = fromKey(k);
+  return d.toLocaleDateString(locale(), {
+    day: "numeric", month: "short",
+    year: d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined,
+  });
+}
+// Período do hábito para listas: "começa 1 de dez.", "até 7 de dez.", "terminou 3 de nov."
+function periodText(h) {
+  const today = todayKey(), parts = [];
+  if (h.createdAt > today) parts.push(t("period.starts", { date: fmtDate(h.createdAt) }));
+  if (h.endAt) parts.push(t(h.endAt < today ? "period.ended" : "period.until", { date: fmtDate(h.endAt) }));
+  return parts.join(" · ");
 }
 const pctText = (p) => (p == null ? "—" : Math.round(p * 100) + "%");
 const groupName = (id) => state.groups.find((g) => g.id === id)?.name || "";
@@ -643,7 +664,7 @@ function renderStats() {
     const head = el("div", "hstat-head");
     if (h.emoji) head.append(el("span", "emoji", h.emoji));
     head.append(el("span", "name", h.name));
-    head.append(el("span", "muted", scheduleText(h)));
+    head.append(el("span", "muted", [scheduleText(h), periodText(h)].filter(Boolean).join(" · ")));
     p.append(head);
 
     const nums = el("div", "hstat-nums");
@@ -761,6 +782,7 @@ function manageRow(h) {
   info.append(el("div", "name", h.name));
   const meta = [scheduleText(h)];
   if (h.target > 1) meta.push(t("habits.goal", { n: h.target }) + (h.unit ? " " + h.unit : ""));
+  if (periodText(h)) meta.push(periodText(h));
   info.append(el("div", "meta", meta.join(" · ")));
   info.onclick = () => openHabitEditor(h);
   li.append(info);
@@ -890,7 +912,8 @@ function openHabitEditor(h = null, presetName = "") {
   $("#fUnit").value = draft.unit;
   $("#fNote").value = draft.note;
   $("#fStart").value = draft.createdAt;
-  $("#fStart").max = todayKey();
+  $("#fEnd").value = draft.endAt || "";
+  syncDateFields();
   fillGroupSelect(draft.groupId);
   renderEditorBits();
   $("#habitDialog").showModal();
@@ -945,9 +968,46 @@ function renderEditorBits() {
 }
 $("#emojiPreview").onclick = () => $("#fEmoji").focus();
 $("#fEmoji").addEventListener("input", (e) => { draft.emoji = e.target.value.trim(); renderEditorBits(); });
-$$(".chip-shortcuts button").forEach((b) => (b.onclick = () => {
+$$(".chip-shortcuts [data-days]").forEach((b) => (b.onclick = () => {
   draft.days = { all: [], weekdays: [1, 2, 3, 4, 5], weekend: [0, 6] }[b.dataset.days];
   renderEditorBits();
+}));
+
+// Datas de início e fim: o fim nunca pode ser antes do início, e um resumo
+// explica quando o hábito vai aparecer no checklist.
+function syncDateFields() {
+  const start = $("#fStart").value || todayKey();
+  const end = $("#fEnd");
+  end.min = start;
+  if (end.value && end.value < start) end.value = "";
+  const today = todayKey();
+  let hint;
+  if (end.value) hint = t("period.hintRange", { start: fmtDate(start), end: fmtDate(end.value) });
+  else if (start > today) hint = t("period.hintFrom", { start: fmtDate(start) });
+  else if (start < today) hint = t("period.hintSince", { start: fmtDate(start) });
+  else hint = t("period.hintToday");
+  $("#dateHint").textContent = hint;
+}
+$("#fStart").addEventListener("input", syncDateFields);
+$("#fEnd").addEventListener("input", syncDateFields);
+$$(".chip-shortcuts [data-start]").forEach((b) => (b.onclick = () => {
+  const today = todayKey();
+  // "Semana que vem" = primeiro dia da próxima semana (segue o ajuste domingo/segunda).
+  const value = {
+    today,
+    tomorrow: shiftKey(today, 1),
+    nextWeek: shiftKey(weekStartOf(today), 7),
+  }[b.dataset.start];
+  // Mantém a mesma duração se já havia uma data de fim.
+  const oldStart = $("#fStart").value, oldEnd = $("#fEnd").value;
+  $("#fStart").value = value;
+  if (oldStart && oldEnd) $("#fEnd").value = shiftKey(value, daysBetween(oldStart, oldEnd));
+  syncDateFields();
+}));
+$$(".chip-shortcuts [data-end]").forEach((b) => (b.onclick = () => {
+  const start = $("#fStart").value || todayKey();
+  $("#fEnd").value = { none: "", week: shiftKey(start, 6), month: shiftKey(start, 29) }[b.dataset.end];
+  syncDateFields();
 }));
 $("#fGroup").addEventListener("change", async (e) => {
   if (e.target.value !== "__new") return;
@@ -962,6 +1022,9 @@ $("#habitForm").addEventListener("submit", (e) => {
   const name = $("#fName").value.trim();
   if (!name) return $("#fName").focus();
   const g = $("#fGroup").value;
+  const start = $("#fStart").value || draft.createdAt;
+  const end = $("#fEnd").value || null;
+  if (end && end < start) return toast(t("toast.endBeforeStart"));
   Object.assign(draft, {
     name,
     emoji: $("#fEmoji").value.trim(),
@@ -969,7 +1032,8 @@ $("#habitForm").addEventListener("submit", (e) => {
     target: Math.max(1, Math.min(999, parseInt($("#fTarget").value, 10) || 1)),
     unit: $("#fUnit").value.trim(),
     note: $("#fNote").value.trim(),
-    createdAt: $("#fStart").value && $("#fStart").value <= todayKey() ? $("#fStart").value : draft.createdAt,
+    createdAt: start,
+    endAt: end,
   });
   if (editing) Object.assign(editing, draft);
   else {

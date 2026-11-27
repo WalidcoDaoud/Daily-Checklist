@@ -246,10 +246,27 @@
           <input name="note" id="fNote" maxlength="120" data-i18n-attr="placeholder:ed.notePlaceholder">
         </div>
 
-        <div class="field">
-          <label class="label" for="fStart" data-i18n="ed.start"></label>
-          <input type="date" name="start" id="fStart">
+        <div class="field two dates">
+          <div>
+            <label class="label" for="fStart" data-i18n="ed.start"></label>
+            <input type="date" name="start" id="fStart" required>
+            <div class="chip-shortcuts">
+              <button type="button" class="link-btn" data-start="today" data-i18n="ed.today"></button>
+              <button type="button" class="link-btn" data-start="tomorrow" data-i18n="ed.tomorrow"></button>
+              <button type="button" class="link-btn" data-start="nextWeek" data-i18n="ed.nextWeek"></button>
+            </div>
+          </div>
+          <div>
+            <label class="label" for="fEnd" data-i18n="ed.end"></label>
+            <input type="date" name="end" id="fEnd">
+            <div class="chip-shortcuts">
+              <button type="button" class="link-btn" data-end="none" data-i18n="ed.noEnd"></button>
+              <button type="button" class="link-btn" data-end="week" data-i18n="ed.oneWeek"></button>
+              <button type="button" class="link-btn" data-end="month" data-i18n="ed.oneMonth"></button>
+            </div>
+          </div>
         </div>
+        <p class="hint tight" id="dateHint"></p>
       </div>
 
       <footer class="sheet-foot">
