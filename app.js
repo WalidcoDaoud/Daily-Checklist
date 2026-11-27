@@ -1,151 +1,747 @@
-// Checklist Diário — dados salvos no localStorage do navegador.
-// Estrutura: { habits: [{ id, name }], log: { "AAAA-MM-DD": [ids concluídos] } }
+// =====================================================================
+// Checklist Diário
+// Tudo é salvo no localStorage do navegador. Estrutura (versão 2):
+// {
+//   version: 2,
+//   settings: { theme, weekStart, hideDone, celebrate },
+//   groups:   [{ id, name }],
+//   habits:   [{ id, name, emoji, color, groupId, days[], target, unit, note, archived, createdAt }],
+//   log:      { "AAAA-MM-DD": { habitId: número feito | "s" (pulado) } },
+//   notes:    { "AAAA-MM-DD": "texto" }
+// }
+// =====================================================================
 
-const STORAGE_KEY = "checklist-diario-v1";
+const STORAGE_KEY = "checklist-diario-v2";
+const OLD_KEY = "checklist-diario-v1";
 
-const $ = (s) => document.querySelector(s);
-const list = $("#list");
-const tpl = $("#itemTpl");
+const COLORS = ["#2f9e6b", "#3b7dd8", "#8a5cd6", "#d6587f", "#e07b39", "#c9a227", "#2a9fb0", "#7a776f"];
+const EMOJIS = ["💧", "📚", "🏃", "🧘", "💪", "🥗", "😴", "✍️", "🎯", "🧠", "🦷", "💊",
+                "🚶", "🎸", "🌱", "☀️", "🙏", "📵", "🧹", "💻", "🍎", "🛏️", "🚿", "❤️"];
+const WD_SHORT = ["D", "S", "T", "Q", "Q", "S", "S"];
+const WD_NAME = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const WD_HEAD = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 
-let state = load();
-let viewDate = todayKey();
-let editing = false;
+const $ = (s, root = document) => root.querySelector(s);
+const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
 
-// ---------- datas ----------
+// ---------------------------------------------------------------------
+// Datas
+// ---------------------------------------------------------------------
 function toKey(d) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 function fromKey(k) {
   const [y, m, d] = k.split("-").map(Number);
   return new Date(y, m - 1, d);
 }
-function todayKey() { return toKey(new Date()); }
+const todayKey = () => toKey(new Date());
 function shiftKey(k, days) {
   const d = fromKey(k);
   d.setDate(d.getDate() + days);
   return toKey(d);
 }
+const weekday = (k) => fromKey(k).getDay();
+const daysBetween = (a, b) => Math.round((fromKey(b) - fromKey(a)) / 86400000);
+function weekStartOf(k) {
+  const diff = (weekday(k) - state.settings.weekStart + 7) % 7;
+  return shiftKey(k, -diff);
+}
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// ---------- persistência ----------
+// ---------------------------------------------------------------------
+// Estado e persistência
+// ---------------------------------------------------------------------
+function defaultState() {
+  return {
+    version: 2,
+    settings: { theme: "auto", weekStart: 1, hideDone: false, celebrate: true },
+    groups: [],
+    habits: [],
+    log: {},
+    notes: {},
+  };
+}
+function habitDefaults() {
+  return {
+    emoji: "", color: COLORS[0], groupId: null, days: [], target: 1,
+    unit: "", note: "", archived: false, createdAt: todayKey(),
+  };
+}
+function normalize(d) {
+  const s = defaultState();
+  s.settings = { ...s.settings, ...(d.settings || {}) };
+  s.groups = Array.isArray(d.groups) ? d.groups.filter((g) => g && g.id) : [];
+  const groupIds = new Set(s.groups.map((g) => g.id));
+  s.habits = (Array.isArray(d.habits) ? d.habits : []).filter((h) => h && h.id && h.name).map((h) => {
+    const x = { ...habitDefaults(), ...h };
+    x.days = Array.isArray(x.days) ? x.days.filter((n) => n >= 0 && n <= 6) : [];
+    x.target = Math.max(1, Math.min(999, parseInt(x.target, 10) || 1));
+    if (!groupIds.has(x.groupId)) x.groupId = null;
+    return x;
+  });
+  s.log = d.log && typeof d.log === "object" ? d.log : {};
+  s.notes = d.notes && typeof d.notes === "object" ? d.notes : {};
+  return s;
+}
+// Converte o formato da primeira versão ({habits, log: {data: [ids]}}).
+function migrateV1(old) {
+  const s = defaultState();
+  const dates = Object.keys(old.log || {}).sort();
+  const first = dates[0] && dates[0] < todayKey() ? dates[0] : todayKey();
+  s.habits = (old.habits || []).map((h, i) => ({
+    ...habitDefaults(), id: h.id, name: h.name, createdAt: first, color: COLORS[i % COLORS.length],
+  }));
+  for (const [k, ids] of Object.entries(old.log || {})) {
+    if (!Array.isArray(ids) || !ids.length) continue;
+    s.log[k] = {};
+    ids.forEach((id) => (s.log[k][id] = 1));
+  }
+  return s;
+}
+function isV1(d) {
+  return d && Array.isArray(d.habits) && d.log && !d.version &&
+    Object.values(d.log).every((v) => Array.isArray(v));
+}
 function load() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const data = JSON.parse(raw);
-      if (Array.isArray(data.habits) && data.log) return data;
+    if (raw) return normalize(JSON.parse(raw));
+    const old = localStorage.getItem(OLD_KEY);
+    if (old) {
+      const parsed = JSON.parse(old);
+      if (isV1(parsed)) return migrateV1(parsed);
     }
   } catch {}
-  return { habits: [], log: {} };
+  return defaultState();
 }
+let storageOk = true;
 function save() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    storageOk = true;
+  } catch {
+    if (storageOk) toast("Não foi possível salvar neste navegador.");
+    storageOk = false;
+  }
 }
-function uid() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-}
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
-// ---------- lógica ----------
-function isDone(id, key) {
-  return (state.log[key] || []).includes(id);
-}
-function toggle(id, key) {
-  const day = new Set(state.log[key] || []);
-  day.has(id) ? day.delete(id) : day.add(id);
-  if (day.size) state.log[key] = [...day];
-  else delete state.log[key];
+let state = load();
+save(); // grava já no formato novo (útil após migração)
+
+// ---------------------------------------------------------------------
+// Regras dos hábitos
+// ---------------------------------------------------------------------
+const scheduledOn = (h, k) => k >= h.createdAt && (!h.days.length || h.days.includes(weekday(k)));
+const activeHabits = () => state.habits.filter((h) => !h.archived);
+const habitsOn = (k) => activeHabits().filter((h) => scheduledOn(h, k));
+const rawVal = (h, k) => state.log[k]?.[h.id];
+const isSkipped = (h, k) => rawVal(h, k) === "s";
+const countOf = (h, k) => (typeof rawVal(h, k) === "number" ? rawVal(h, k) : 0);
+const isDone = (h, k) => countOf(h, k) >= h.target;
+
+function setVal(h, k, v) {
+  if (!state.log[k]) state.log[k] = {};
+  if (v === 0 || v == null) delete state.log[k][h.id];
+  else state.log[k][h.id] = v;
+  if (!Object.keys(state.log[k]).length) delete state.log[k];
   save();
 }
-// Dias seguidos até a data vista (se ainda não marcou nela, conta a partir do dia anterior).
-function streak(id, key) {
-  let k = isDone(id, key) ? key : shiftKey(key, -1);
-  let n = 0;
-  while (isDone(id, k)) { n++; k = shiftKey(k, -1); }
+function dayStats(k) {
+  const hs = habitsOn(k).filter((h) => !isSkipped(h, k));
+  const done = hs.filter((h) => isDone(h, k)).length;
+  return { total: hs.length, done, pct: hs.length ? done / hs.length : null };
+}
+const isPerfect = (k) => { const s = dayStats(k); return s.total > 0 && s.done === s.total; };
+const earliestStart = () => activeHabits().reduce((m, h) => (h.createdAt < m ? h.createdAt : m), todayKey());
+
+// Dias seguidos cumpridos. Dias não programados ou pulados não quebram a sequência.
+// Se hoje ainda não foi feito, conta a partir de ontem (o dia ainda não acabou).
+function currentStreak(h, upTo = todayKey()) {
+  let k = upTo, n = 0;
+  if (scheduledOn(h, k) && !isDone(h, k)) k = shiftKey(k, -1);
+  while (k >= h.createdAt) {
+    if (scheduledOn(h, k) && !isSkipped(h, k)) {
+      if (isDone(h, k)) n++;
+      else break;
+    }
+    k = shiftKey(k, -1);
+  }
   return n;
 }
-
-// ---------- render ----------
-function render() {
-  const isToday = viewDate === todayKey();
-  const d = fromKey(viewDate);
-  const diff = Math.round((fromKey(todayKey()) - d) / 86400000);
-  $("#dateTitle").textContent = isToday ? "Hoje" : diff === 1 ? "Ontem" : diff === -1 ? "Amanhã" : d.toLocaleDateString("pt-BR", { day: "numeric", month: "short" });
-  const sub = d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
-  $("#dateSub").textContent = sub.charAt(0).toUpperCase() + sub.slice(1);
-  $("#nextDay").disabled = isToday;
-
-  list.innerHTML = "";
-  list.classList.toggle("editing", editing);
-  $("#toggleEdit").textContent = editing ? "Concluir" : "Editar";
-
-  state.habits.forEach((h, i) => {
-    const li = tpl.content.firstElementChild.cloneNode(true);
-    li.dataset.id = h.id;
-    const done = isDone(h.id, viewDate);
-    li.classList.toggle("done", done);
-    li.querySelector(".name").textContent = h.name;
-    const cb = li.querySelector("input");
-    cb.checked = done;
-    cb.addEventListener("change", () => { toggle(h.id, viewDate); render(); });
-
-    const s = streak(h.id, viewDate);
-    li.querySelector(".streak").textContent = s >= 2 ? `🔥 ${s}` : "";
-
-    li.querySelector(".up").disabled = i === 0;
-    li.querySelector(".down").disabled = i === state.habits.length - 1;
-    li.querySelector(".up").addEventListener("click", () => move(i, i - 1));
-    li.querySelector(".down").addEventListener("click", () => move(i, i + 1));
-    li.querySelector(".rename").addEventListener("click", () => rename(h));
-    li.querySelector(".del").addEventListener("click", () => remove(h));
-    li.querySelector(".handle").addEventListener("pointerdown", (e) => startDrag(e, li));
-
-    list.appendChild(li);
-  });
-
-  const total = state.habits.length;
-  const doneCount = state.habits.filter((h) => isDone(h.id, viewDate)).length;
-  const pct = total ? Math.round((doneCount / total) * 100) : 0;
-  $("#progressText").textContent = `${doneCount} de ${total} concluídos`;
-  $("#progressPct").textContent = `${pct}%`;
-  $("#barFill").style.width = pct + "%";
-  $("#empty").style.display = total ? "none" : "block";
-}
-
-// ---------- ações ----------
-function move(from, to) {
-  if (to < 0 || to >= state.habits.length) return;
-  const [h] = state.habits.splice(from, 1);
-  state.habits.splice(to, 0, h);
-  save(); render();
-}
-function rename(h) {
-  const name = prompt("Novo nome do hábito:", h.name);
-  if (name && name.trim()) { h.name = name.trim(); save(); render(); }
-}
-function remove(h) {
-  if (!confirm(`Excluir "${h.name}"? O histórico dele também será apagado.`)) return;
-  state.habits = state.habits.filter((x) => x.id !== h.id);
-  for (const k of Object.keys(state.log)) {
-    state.log[k] = state.log[k].filter((id) => id !== h.id);
-    if (!state.log[k].length) delete state.log[k];
+function bestStreak(h) {
+  const today = todayKey();
+  let best = 0, run = 0;
+  for (let k = h.createdAt; k <= today; k = shiftKey(k, 1)) {
+    if (!scheduledOn(h, k) || isSkipped(h, k)) continue;
+    if (isDone(h, k)) best = Math.max(best, ++run);
+    else if (k !== today) run = 0;
   }
-  save(); render();
+  return best;
+}
+// Percentual de dias cumpridos nos últimos N dias (hoje só conta se já foi feito).
+function habitRate(h, n) {
+  const today = todayKey();
+  let total = 0, done = 0;
+  for (let i = 0; i < n; i++) {
+    const k = shiftKey(today, -i);
+    if (k < h.createdAt) break;
+    if (!scheduledOn(h, k) || isSkipped(h, k)) continue;
+    if (k === today && !isDone(h, k)) continue;
+    total++;
+    if (isDone(h, k)) done++;
+  }
+  return total ? done / total : null;
+}
+function overallRate(n) {
+  const today = todayKey(), start = earliestStart();
+  let total = 0, done = 0;
+  for (let i = 0; i < n; i++) {
+    const k = shiftKey(today, -i);
+    if (k < start) break;
+    for (const h of habitsOn(k)) {
+      if (isSkipped(h, k) || (k === today && !isDone(h, k))) continue;
+      total++;
+      if (isDone(h, k)) done++;
+    }
+  }
+  return total ? done / total : null;
+}
+function perfectStreak() {
+  let k = todayKey(), n = 0;
+  const start = earliestStart();
+  if (!isPerfect(k)) k = shiftKey(k, -1);
+  while (k >= start) {
+    const s = dayStats(k);
+    if (s.total) {
+      if (s.done === s.total) n++;
+      else break;
+    }
+    k = shiftKey(k, -1);
+  }
+  return n;
+}
+function scheduleText(h) {
+  if (!h.days.length || h.days.length === 7) return "Todo dia";
+  const d = [...h.days].sort((a, b) => ((a - state.settings.weekStart + 7) % 7) - ((b - state.settings.weekStart + 7) % 7));
+  if (d.length === 5 && [1, 2, 3, 4, 5].every((x) => d.includes(x))) return "Dias úteis";
+  if (d.length === 2 && d.includes(0) && d.includes(6)) return "Fim de semana";
+  return d.map((x) => WD_NAME[x]).join(", ");
+}
+const pctText = (p) => (p == null ? "—" : Math.round(p * 100) + "%");
+const groupName = (id) => state.groups.find((g) => g.id === id)?.name || "";
+
+// ---------------------------------------------------------------------
+// Navegação por abas
+// ---------------------------------------------------------------------
+const VIEWS = ["hoje", "estatisticas", "habitos", "ajustes"];
+let currentView = "hoje";
+function route() {
+  const v = location.hash.slice(1);
+  currentView = VIEWS.includes(v) ? v : "hoje";
+  $$(".view").forEach((s) => (s.hidden = s.dataset.view !== currentView));
+  $$(".tabbar a").forEach((a) => a.classList.toggle("on", a.dataset.tab === currentView));
+  render();
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", route);
+
+function render() {
+  applyTheme();
+  if (currentView === "hoje") renderToday();
+  if (currentView === "estatisticas") renderStats();
+  if (currentView === "habitos") renderManage();
+  if (currentView === "ajustes") renderSettings();
 }
 
-// ---------- arrastar para reordenar (mouse e toque) ----------
-function startDrag(e, li) {
+// ---------------------------------------------------------------------
+// Tema
+// ---------------------------------------------------------------------
+function applyTheme() {
+  const t = state.settings.theme;
+  if (t === "auto") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", t);
+}
+
+// ---------------------------------------------------------------------
+// HOJE
+// ---------------------------------------------------------------------
+let viewDate = todayKey();
+const CHECK_SVG = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+function renderToday() {
+  const today = todayKey();
+  const d = fromKey(viewDate);
+  const diff = daysBetween(viewDate, today);
+  $("#dateTitle").textContent =
+    diff === 0 ? "Hoje" : diff === 1 ? "Ontem" : cap(d.toLocaleDateString("pt-BR", { weekday: "long" }));
+  $("#dateSub").textContent = cap(d.toLocaleDateString("pt-BR", {
+    weekday: diff <= 1 ? "long" : undefined, day: "numeric", month: "long",
+    year: d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined,
+  }));
+  $("#nextDay").disabled = viewDate >= today;
+  $("#goToday").hidden = viewDate === today;
+
+  renderWeekStrip();
+
+  const hs = habitsOn(viewDate);
+  const stats = dayStats(viewDate);
+  const pct = stats.pct == null ? 0 : Math.round(stats.pct * 100);
+  $("#progressText").textContent = stats.total ? `${stats.done} de ${stats.total} concluídos` : "";
+  $("#progressPct").textContent = stats.total ? `${pct}%` : "";
+  $("#barFill").style.width = pct + "%";
+  $(".progress").hidden = !stats.total;
+
+  const perfect = isPerfect(viewDate);
+  $("#completeBanner").hidden = !perfect;
+  if (perfect) {
+    const ps = perfectStreak();
+    $("#completeSub").textContent = viewDate === today && ps > 1
+      ? `${ps} dias perfeitos seguidos.`
+      : "Tudo feito. Bom trabalho.";
+  }
+
+  // Lista agrupada
+  const wrap = $("#todayList");
+  wrap.innerHTML = "";
+  const hide = state.settings.hideDone;
+  const sections = [...state.groups.map((g) => ({ id: g.id, name: g.name })), { id: null, name: "Outros" }];
+  const useHeaders = state.groups.length > 0;
+  let shown = 0;
+  for (const sec of sections) {
+    const items = hs.filter((h) => h.groupId === sec.id);
+    if (!items.length) continue;
+    const visible = hide ? items.filter((h) => !isDone(h, viewDate)) : items;
+    if (!visible.length) continue;
+    if (useHeaders) {
+      const t = el("div", "group-title");
+      t.append(el("span", "", sec.name));
+      const done = items.filter((h) => isDone(h, viewDate)).length;
+      t.append(el("span", "", `${done}/${items.length}`));
+      wrap.append(t);
+    }
+    const ul = el("ul", "list");
+    visible.forEach((h) => ul.append(todayRow(h)));
+    wrap.append(ul);
+    shown += visible.length;
+  }
+
+  const empty = $("#todayEmpty");
+  empty.innerHTML = "";
+  if (!activeHabits().length) {
+    empty.append(el("p", "", "Nenhum hábito ainda."));
+    empty.append(el("p", "", "Adicione um acima ou crie com mais detalhes (ícone, dias, meta)."));
+    const b = el("button", "btn primary", "+ Criar hábito");
+    b.onclick = () => openHabitEditor();
+    empty.append(b);
+    empty.hidden = false;
+  } else if (!hs.length) {
+    empty.append(el("p", "", "Nada programado para este dia. 🌤️"));
+    empty.hidden = false;
+  } else if (!shown) {
+    empty.append(el("p", "", "Tudo concluído. Os hábitos feitos estão escondidos."));
+    empty.hidden = false;
+  } else empty.hidden = true;
+
+  const note = $("#dayNote");
+  if (document.activeElement !== note) note.value = state.notes[viewDate] || "";
+}
+
+function renderWeekStrip() {
+  const strip = $("#weekStrip");
+  strip.innerHTML = "";
+  const start = weekStartOf(viewDate);
+  const today = todayKey();
+  for (let i = 0; i < 7; i++) {
+    const k = shiftKey(start, i);
+    const b = el("button");
+    b.type = "button";
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", k === viewDate);
+    b.setAttribute("aria-label", fromKey(k).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }));
+    const s = dayStats(k);
+    const p = k > today || s.pct == null ? 0 : Math.round(s.pct * 100);
+    b.className = [k === viewDate && "sel", k === today && "is-today", p === 100 && "full"].filter(Boolean).join(" ");
+    b.disabled = k > today;
+    b.append(el("span", "wd", WD_SHORT[weekday(k)]));
+    const ring = el("span", "ring");
+    ring.style.setProperty("--p", p);
+    ring.append(el("span", "", fromKey(k).getDate()));
+    b.append(ring);
+    b.onclick = () => { viewDate = k; renderToday(); };
+    strip.append(b);
+  }
+}
+
+function todayRow(h) {
+  const k = viewDate;
+  const li = el("li", "row");
+  li.style.setProperty("--c", h.color);
+  const done = isDone(h, k), skipped = isSkipped(h, k), c = countOf(h, k);
+  li.classList.toggle("done", done);
+  li.classList.toggle("skipped", skipped);
+
+  const tick = el("button", "tick");
+  tick.type = "button";
+  tick.innerHTML = CHECK_SVG;
+  tick.style.setProperty("--p", skipped ? 0 : Math.min(100, Math.round((c / h.target) * 100)));
+  tick.setAttribute("aria-label", done ? `Desmarcar ${h.name}` : skipped ? `Retomar ${h.name}` : `Marcar ${h.name}`);
+  tick.onclick = () => {
+    if (skipped) setVal(h, k, 0);
+    else setVal(h, k, done ? 0 : h.target);
+    afterCheck();
+  };
+  li.append(tick);
+
+  const main = el("div", "row-main");
+  const title = el("div", "row-title");
+  if (h.emoji) title.append(el("span", "emoji", h.emoji));
+  title.append(el("span", "name", h.name));
+  main.append(title);
+  const sub = [];
+  if (skipped) sub.push("Pulado");
+  else if (h.target > 1) sub.push(`${c}/${h.target}${h.unit ? " " + h.unit : ""}`);
+  if (h.note) sub.push(h.note);
+  if (sub.length) main.append(el("div", "row-sub", sub.join(" · ")));
+  main.onclick = () => {
+    if (skipped) return openRowMenu(h);
+    if (h.target > 1) setVal(h, k, Math.min(h.target, c + 1) === c ? 0 : c + 1);
+    else setVal(h, k, done ? 0 : 1);
+    afterCheck();
+  };
+  li.append(main);
+
+  if (h.target > 1 && !skipped) {
+    const counter = el("div", "counter");
+    const minus = el("button", "", "−");
+    minus.type = "button";
+    minus.disabled = c <= 0;
+    minus.setAttribute("aria-label", "Diminuir");
+    minus.onclick = () => { setVal(h, k, Math.max(0, c - 1)); afterCheck(); };
+    const plus = el("button", "", "+");
+    plus.type = "button";
+    plus.setAttribute("aria-label", "Aumentar");
+    plus.onclick = () => { setVal(h, k, Math.min(999, c + 1)); afterCheck(); };
+    counter.append(minus, plus);
+    li.append(counter);
+  }
+
+  const st = currentStreak(h, k);
+  const streak = el("span", "streak", st >= 2 ? `🔥 ${st}` : "");
+  streak.title = "Dias seguidos";
+  li.append(streak);
+
+  const more = el("button", "icon-btn", "⋯");
+  more.type = "button";
+  more.setAttribute("aria-label", `Opções de ${h.name}`);
+  more.onclick = () => openRowMenu(h);
+  li.append(more);
+  return li;
+}
+
+let wasPerfect = false;
+function afterCheck() {
+  const nowPerfect = isPerfect(viewDate);
+  if (nowPerfect && !wasPerfect && state.settings.celebrate) confetti();
+  wasPerfect = nowPerfect;
+  renderToday();
+}
+
+function openRowMenu(h) {
+  const k = viewDate;
+  const items = [];
+  if (isSkipped(h, k)) items.push(["Retomar neste dia", () => setVal(h, k, 0)]);
+  else items.push(["Pular este dia (não quebra a sequência)", () => setVal(h, k, "s")]);
+  if (h.target > 1 && !isSkipped(h, k)) {
+    items.push(["Marcar como completo", () => setVal(h, k, h.target)]);
+    items.push(["Zerar contagem", () => setVal(h, k, 0)]);
+  }
+  items.push(["Editar hábito", () => openHabitEditor(h)]);
+  items.push(["Ver estatísticas", () => { location.hash = "#estatisticas"; setTimeout(() => document.getElementById("hs-" + h.id)?.scrollIntoView({ block: "center" }), 50); }]);
+  showActions(`${h.emoji ? h.emoji + " " : ""}${h.name}`, items, afterCheck);
+}
+
+function showActions(title, items, after) {
+  const dlg = $("#actionDialog");
+  $("#actionTitle").textContent = title;
+  const list = $("#actionList");
+  list.innerHTML = "";
+  for (const [label, fn] of items) {
+    const b = el("button", "btn block", label);
+    b.onclick = () => { dlg.close(); fn(); after && after(); };
+    list.append(b);
+  }
+  dlg.showModal();
+}
+
+$("#prevDay").onclick = () => { viewDate = shiftKey(viewDate, -1); wasPerfect = isPerfect(viewDate); renderToday(); };
+$("#nextDay").onclick = () => {
+  if (viewDate < todayKey()) { viewDate = shiftKey(viewDate, 1); wasPerfect = isPerfect(viewDate); renderToday(); }
+};
+$("#goToday").onclick = () => { viewDate = todayKey(); wasPerfect = isPerfect(viewDate); renderToday(); };
+
+$("#quickAdd").addEventListener("submit", (e) => {
   e.preventDefault();
+  const name = $("#quickInput").value.trim();
+  if (!name) return;
+  state.habits.push({
+    ...habitDefaults(), id: uid(), name,
+    color: COLORS[state.habits.length % COLORS.length],
+    createdAt: viewDate < todayKey() ? viewDate : todayKey(),
+  });
+  $("#quickInput").value = "";
+  save();
+  renderToday();
+  toast(`"${name}" adicionado.`, "Detalhes", () => openHabitEditor(state.habits[state.habits.length - 1]));
+});
+
+let noteTimer;
+$("#dayNote").addEventListener("input", (e) => {
+  clearTimeout(noteTimer);
+  const k = viewDate, v = e.target.value;
+  noteTimer = setTimeout(() => {
+    if (v.trim()) state.notes[k] = v;
+    else delete state.notes[k];
+    save();
+  }, 400);
+});
+
+// ---------------------------------------------------------------------
+// ESTATÍSTICAS
+// ---------------------------------------------------------------------
+let calMonth = todayKey().slice(0, 7); // "AAAA-MM"
+
+function level(p) {
+  if (p == null) return "";
+  if (p === 0) return "lv0";
+  if (p < 0.4) return "lv1";
+  if (p < 0.75) return "lv2";
+  if (p < 1) return "lv3";
+  return "lv4";
+}
+
+function renderStats() {
+  const today = todayKey();
+  const cards = $("#statCards");
+  cards.innerHTML = "";
+  const s = dayStats(today);
+  const data = [
+    [s.total ? `${s.done}/${s.total}` : "—", "Hoje"],
+    [`${perfectStreak()}`, "Dias perfeitos seguidos"],
+    [pctText(overallRate(7)), "Últimos 7 dias"],
+    [pctText(overallRate(30)), "Últimos 30 dias"],
+  ];
+  for (const [v, k] of data) {
+    const c = el("div", "card");
+    c.append(el("div", "v", v), el("div", "k", k));
+    cards.append(c);
+  }
+
+  // Calendário do mês
+  const [y, m] = calMonth.split("-").map(Number);
+  const first = new Date(y, m - 1, 1);
+  $("#monthTitle").textContent = cap(first.toLocaleDateString("pt-BR", { month: "long", year: "numeric" }));
+  $("#nextMonth").disabled = calMonth >= today.slice(0, 7);
+  const cal = $("#calendar");
+  cal.innerHTML = "";
+  for (let i = 0; i < 7; i++) cal.append(el("div", "wdh", WD_HEAD[(i + state.settings.weekStart) % 7]));
+  const pad = (first.getDay() - state.settings.weekStart + 7) % 7;
+  for (let i = 0; i < pad; i++) cal.append(el("span"));
+  const daysInMonth = new Date(y, m, 0).getDate();
+  for (let d = 1; d <= daysInMonth; d++) {
+    const k = toKey(new Date(y, m - 1, d));
+    const b = el("button", "", d);
+    b.type = "button";
+    if (k > today) b.disabled = true;
+    else {
+      const ds = dayStats(k);
+      const lv = level(ds.pct);
+      if (lv) b.classList.add(lv);
+      b.title = ds.total ? `${ds.done} de ${ds.total}` : "Nada programado";
+      b.onclick = () => { viewDate = k; wasPerfect = isPerfect(k); location.hash = "#hoje"; };
+    }
+    if (k === today) b.classList.add("today");
+    cal.append(b);
+  }
+
+  // Por hábito
+  const box = $("#habitStats");
+  box.innerHTML = "";
+  const hs = activeHabits();
+  if (!hs.length) {
+    box.append(el("div", "empty", "Crie hábitos para ver estatísticas."));
+    return;
+  }
+  const WEEKS = 18;
+  const gridStart = shiftKey(weekStartOf(today), -7 * (WEEKS - 1));
+  for (const h of hs) {
+    const p = el("div", "panel hstat");
+    p.id = "hs-" + h.id;
+    p.style.setProperty("--c", h.color);
+    const head = el("div", "hstat-head");
+    if (h.emoji) head.append(el("span", "emoji", h.emoji));
+    head.append(el("span", "name", h.name));
+    head.append(el("span", "muted", scheduleText(h)));
+    p.append(head);
+
+    const nums = el("div", "hstat-nums");
+    const cur = currentStreak(h);
+    for (const [v, k] of [[cur, "Sequência atual"], [bestStreak(h), "Recorde"], [pctText(habitRate(h, 30)), "Últimos 30 dias"]]) {
+      const d = el("div");
+      d.append(el("b", "", v), el("span", "", k));
+      nums.append(d);
+    }
+    p.append(nums);
+
+    const heat = el("div", "heat");
+    for (let i = 0; i < WEEKS * 7; i++) {
+      const k = shiftKey(gridStart, i);
+      const c = el("i");
+      let cls, tip = fromKey(k).toLocaleDateString("pt-BR", { day: "numeric", month: "short" });
+      if (k > today) cls = "future";
+      else if (k < h.createdAt) cls = "";
+      else if (!scheduledOn(h, k)) cls = "off";
+      else if (isSkipped(h, k)) { cls = "skip"; tip += " · pulado"; }
+      else if (isDone(h, k)) { cls = "done"; tip += " · feito"; }
+      else if (countOf(h, k) > 0) { cls = "part"; tip += ` · ${countOf(h, k)}/${h.target}`; }
+      else { cls = "miss"; tip += k === today ? " · pendente" : " · não feito"; }
+      c.className = cls;
+      c.title = tip;
+      heat.append(c);
+    }
+    p.append(heat);
+    const lg = el("div", "heat-legend");
+    lg.innerHTML = `<span><i style="background:var(--c)"></i>feito</span>` +
+      (h.target > 1 ? `<span><i class="part" style="background:color-mix(in srgb,var(--c) 40%,var(--card))"></i>parcial</span>` : "") +
+      `<span><i style="background:var(--line)"></i>não feito</span>` +
+      `<span><i style="background:repeating-linear-gradient(45deg,var(--line) 0 2px,transparent 2px 4px)"></i>pulado</span>`;
+    p.append(lg);
+    box.append(p);
+  }
+}
+$("#prevMonth").onclick = () => {
+  const [y, m] = calMonth.split("-").map(Number);
+  calMonth = toKey(new Date(y, m - 2, 1)).slice(0, 7);
+  renderStats();
+};
+$("#nextMonth").onclick = () => {
+  const [y, m] = calMonth.split("-").map(Number);
+  const next = toKey(new Date(y, m, 1)).slice(0, 7);
+  if (next <= todayKey().slice(0, 7)) { calMonth = next; renderStats(); }
+};
+
+// ---------------------------------------------------------------------
+// HÁBITOS (gerenciar)
+// ---------------------------------------------------------------------
+function renderManage() {
+  const wrap = $("#manageList");
+  wrap.innerHTML = "";
+  const active = activeHabits();
+  const sections = [...state.groups.map((g) => ({ id: g.id, name: g.name, real: true })), { id: null, name: "Sem grupo", real: false }];
+  sections.forEach((sec, idx) => {
+    const items = active.filter((h) => h.groupId === sec.id);
+    if (!sec.real && !items.length && state.groups.length) return;
+    const block = el("div", "group-block");
+    if (state.groups.length) {
+      const head = el("div", "group-head");
+      head.append(el("h2", "", `${sec.name} · ${items.length}`));
+      if (sec.real) {
+        const g = state.groups.find((x) => x.id === sec.id);
+        const up = iconBtn("↑", "Subir grupo", () => moveGroup(idx, idx - 1));
+        up.disabled = idx === 0;
+        const down = iconBtn("↓", "Descer grupo", () => moveGroup(idx, idx + 1));
+        down.disabled = idx === state.groups.length - 1;
+        head.append(up, down, iconBtn("✎", "Renomear grupo", () => renameGroup(g)), iconBtn("✕", "Excluir grupo", () => deleteGroup(g)));
+      }
+      block.append(head);
+    }
+    const ul = el("ul", "manage-list");
+    ul.dataset.group = sec.id ?? "";
+    items.forEach((h) => ul.append(manageRow(h)));
+    block.append(ul);
+    wrap.append(block);
+  });
+  $("#manageEmpty").hidden = active.length > 0 || state.groups.length > 0;
+
+  const arch = state.habits.filter((h) => h.archived);
+  $("#archivedBox").hidden = !arch.length;
+  $("#archivedCount").textContent = `(${arch.length})`;
+  const al = $("#archivedList");
+  al.innerHTML = "";
+  for (const h of arch) {
+    const li = el("li", "mrow");
+    li.style.setProperty("--c", h.color);
+    li.append(el("span", "emoji", h.emoji || "•"));
+    const info = el("div", "info");
+    info.append(el("div", "name", h.name));
+    li.append(info);
+    const r = el("button", "btn", "Restaurar");
+    r.onclick = () => { h.archived = false; save(); renderManage(); toast(`"${h.name}" restaurado.`); };
+    li.append(r, iconBtn("✕", "Excluir de vez", () => deleteHabit(h)));
+    al.append(li);
+  }
+}
+function iconBtn(txt, label, fn) {
+  const b = el("button", "icon-btn", txt);
+  b.type = "button";
+  b.setAttribute("aria-label", label);
+  b.title = label;
+  b.onclick = fn;
+  return b;
+}
+function manageRow(h) {
+  const li = el("li", "mrow");
+  li.dataset.id = h.id;
+  li.style.setProperty("--c", h.color);
+  const handle = el("button", "handle", "⋮⋮");
+  handle.type = "button";
+  handle.setAttribute("aria-label", "Arrastar para reordenar");
+  handle.addEventListener("pointerdown", (e) => startDrag(e, li));
+  handle.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); nudgeHabit(h, e.key === "ArrowUp" ? -1 : 1); }
+  });
+  li.append(handle);
+  li.append(el("span", "emoji", h.emoji || "•"));
+  const info = el("div", "info");
+  info.append(el("div", "name", h.name));
+  const meta = [scheduleText(h)];
+  if (h.target > 1) meta.push(`meta ${h.target}${h.unit ? " " + h.unit : ""}`);
+  info.append(el("div", "meta", meta.join(" · ")));
+  info.onclick = () => openHabitEditor(h);
+  li.append(info);
+  li.append(iconBtn("✎", "Editar", () => openHabitEditor(h)));
+  return li;
+}
+// Move com o teclado (setas) dentro do mesmo grupo.
+function nudgeHabit(h, dir) {
+  const same = state.habits.filter((x) => x.groupId === h.groupId && !x.archived);
+  const i = same.indexOf(h), j = i + dir;
+  if (j < 0 || j >= same.length) return;
+  const a = state.habits.indexOf(h), b = state.habits.indexOf(same[j]);
+  [state.habits[a], state.habits[b]] = [state.habits[b], state.habits[a]];
+  save();
+  renderManage();
+  $(`.mrow[data-id="${h.id}"] .handle`)?.focus();
+}
+
+// Arrastar para reordenar (mouse e toque), dentro da mesma lista.
+function startDrag(e, li) {
+  if (e.button > 0) return;
+  e.preventDefault();
+  const list = li.parentElement;
   li.classList.add("dragging");
-  // Distância entre o ponteiro e o centro do item no momento em que começou o arraste.
   const r0 = li.getBoundingClientRect();
   const grabOffset = e.clientY - (r0.top + r0.height / 2);
-  let naturalTop = r0.top; // posição do item sem o translate
+  let naturalTop = r0.top;
 
   const onMove = (ev) => {
     const center = ev.clientY - grabOffset;
-    // Encontra o primeiro irmão cujo meio está abaixo do centro do item arrastado.
     const siblings = [...list.children].filter((x) => x !== li);
     const next = siblings.find((sib) => {
       const r = sib.getBoundingClientRect();
@@ -162,62 +758,396 @@ function startDrag(e, li) {
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
     window.removeEventListener("pointercancel", onUp);
-    const order = [...list.children].map((x) => x.dataset.id);
-    state.habits.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-    save(); render();
+    const order = $$("#manageList .mrow").map((x) => x.dataset.id);
+    const pos = (h) => (order.includes(h.id) ? order.indexOf(h.id) : order.length + state.habits.indexOf(h));
+    state.habits.sort((a, b) => pos(a) - pos(b));
+    save();
+    renderManage();
   };
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
   window.addEventListener("pointercancel", onUp);
 }
 
-// ---------- eventos ----------
-$("#addForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const input = $("#addInput");
-  const name = input.value.trim();
-  if (!name) return;
-  state.habits.push({ id: uid(), name });
-  input.value = "";
-  save(); render();
-});
-$("#toggleEdit").addEventListener("click", () => { editing = !editing; render(); });
-$("#prevDay").addEventListener("click", () => { viewDate = shiftKey(viewDate, -1); render(); });
-$("#nextDay").addEventListener("click", () => {
-  if (viewDate !== todayKey()) { viewDate = shiftKey(viewDate, 1); render(); }
-});
+function moveGroup(from, to) {
+  if (to < 0 || to >= state.groups.length) return;
+  const [g] = state.groups.splice(from, 1);
+  state.groups.splice(to, 0, g);
+  save();
+  renderManage();
+}
+async function newGroup() {
+  const name = await ask({ title: "Novo grupo", text: "Ex.: Manhã, Tarde, Noite, Trabalho…", input: "", ok: "Criar" });
+  if (!name) return null;
+  const g = { id: uid(), name };
+  state.groups.push(g);
+  save();
+  return g;
+}
+async function renameGroup(g) {
+  const name = await ask({ title: "Renomear grupo", input: g.name, ok: "Salvar" });
+  if (name) { g.name = name; save(); renderManage(); }
+}
+async function deleteGroup(g) {
+  const ok = await ask({ title: `Excluir o grupo "${g.name}"?`, text: "Os hábitos dele não são apagados, só ficam sem grupo.", ok: "Excluir", danger: true });
+  if (!ok) return;
+  state.groups = state.groups.filter((x) => x.id !== g.id);
+  state.habits.forEach((h) => { if (h.groupId === g.id) h.groupId = null; });
+  save();
+  renderManage();
+}
+$("#newGroupBtn").onclick = async () => { if (await newGroup()) renderManage(); };
+$("#newHabitBtn").onclick = () => openHabitEditor();
 
-$("#exportBtn").addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `checklist-backup-${todayKey()}.json`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+// ---------------------------------------------------------------------
+// Editor de hábito
+// ---------------------------------------------------------------------
+let editing = null; // hábito sendo editado (null = novo)
+let draft = null;
+
+function openHabitEditor(h = null) {
+  editing = h;
+  draft = h ? { ...h, days: [...h.days] } : { ...habitDefaults(), color: COLORS[state.habits.length % COLORS.length] };
+  $("#habitDialogTitle").textContent = h ? "Editar hábito" : "Novo hábito";
+  $("#editOnlyActions").hidden = !h;
+  $("#fName").value = draft.name || "";
+  $("#fEmoji").value = draft.emoji;
+  $("#fTarget").value = draft.target;
+  $("#fUnit").value = draft.unit;
+  $("#fNote").value = draft.note;
+  $("#fStart").value = draft.createdAt;
+  $("#fStart").max = todayKey();
+  fillGroupSelect(draft.groupId);
+  renderEditorBits();
+  $("#habitDialog").showModal();
+  if (!h) setTimeout(() => $("#fName").focus(), 50);
+}
+function fillGroupSelect(selected) {
+  const sel = $("#fGroup");
+  sel.innerHTML = "";
+  const opt = (v, t) => { const o = el("option", "", t); o.value = v; return o; };
+  sel.append(opt("", "Sem grupo"));
+  state.groups.forEach((g) => sel.append(opt(g.id, g.name)));
+  sel.append(opt("__new", "+ Novo grupo…"));
+  sel.value = selected || "";
+}
+function renderEditorBits() {
+  $("#emojiPreview").textContent = draft.emoji || "＋";
+  const grid = $("#emojiGrid");
+  grid.innerHTML = "";
+  for (const e of EMOJIS) {
+    const b = el("button", e === draft.emoji ? "on" : "", e);
+    b.type = "button";
+    b.onclick = () => { draft.emoji = draft.emoji === e ? "" : e; $("#fEmoji").value = draft.emoji; renderEditorBits(); };
+    grid.append(b);
+  }
+  const sw = $("#colorSwatches");
+  sw.innerHTML = "";
+  for (const c of COLORS) {
+    const b = el("button", c === draft.color ? "on" : "");
+    b.type = "button";
+    b.style.setProperty("--s", c);
+    b.setAttribute("aria-label", "Cor " + c);
+    b.onclick = () => { draft.color = c; renderEditorBits(); };
+    sw.append(b);
+  }
+  const chips = $("#dayChips");
+  chips.innerHTML = "";
+  for (let i = 0; i < 7; i++) {
+    const d = (i + state.settings.weekStart) % 7;
+    const on = !draft.days.length || draft.days.includes(d);
+    const b = el("button", on ? "on" : "", WD_NAME[d]);
+    b.type = "button";
+    b.setAttribute("aria-pressed", on);
+    b.onclick = () => {
+      let days = draft.days.length ? [...draft.days] : [0, 1, 2, 3, 4, 5, 6];
+      days = days.includes(d) ? days.filter((x) => x !== d) : [...days, d];
+      if (!days.length) return toast("Escolha pelo menos um dia.");
+      draft.days = days.length === 7 ? [] : days.sort();
+      renderEditorBits();
+    };
+    chips.append(b);
+  }
+}
+$("#emojiPreview").onclick = () => $("#fEmoji").focus();
+$("#fEmoji").addEventListener("input", (e) => { draft.emoji = e.target.value.trim(); renderEditorBits(); });
+$$(".chip-shortcuts button").forEach((b) => (b.onclick = () => {
+  draft.days = { all: [], weekdays: [1, 2, 3, 4, 5], weekend: [0, 6] }[b.dataset.days];
+  renderEditorBits();
+}));
+$("#fGroup").addEventListener("change", async (e) => {
+  if (e.target.value !== "__new") return;
+  const g = await newGroup();
+  fillGroupSelect(g ? g.id : draft.groupId);
 });
+$$("#habitDialog [data-close]").forEach((b) => (b.onclick = () => $("#habitDialog").close()));
+$$("#actionDialog [data-close]").forEach((b) => (b.onclick = () => $("#actionDialog").close()));
+
+$("#habitForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("#fName").value.trim();
+  if (!name) return $("#fName").focus();
+  const g = $("#fGroup").value;
+  Object.assign(draft, {
+    name,
+    emoji: $("#fEmoji").value.trim(),
+    groupId: g && g !== "__new" ? g : null,
+    target: Math.max(1, Math.min(999, parseInt($("#fTarget").value, 10) || 1)),
+    unit: $("#fUnit").value.trim(),
+    note: $("#fNote").value.trim(),
+    createdAt: $("#fStart").value && $("#fStart").value <= todayKey() ? $("#fStart").value : draft.createdAt,
+  });
+  if (editing) Object.assign(editing, draft);
+  else state.habits.push({ ...draft, id: uid() });
+  save();
+  $("#habitDialog").close();
+  toast(editing ? "Hábito atualizado." : `"${name}" criado.`);
+  render();
+});
+$("#archiveHabitBtn").onclick = () => {
+  const h = editing;
+  h.archived = true;
+  save();
+  $("#habitDialog").close();
+  render();
+  toast(`"${h.name}" arquivado.`, "Desfazer", () => { h.archived = false; save(); render(); });
+};
+$("#deleteHabitBtn").onclick = () => { $("#habitDialog").close(); deleteHabit(editing); };
+
+function deleteHabit(h) {
+  // Guarda tudo para permitir desfazer.
+  const index = state.habits.indexOf(h);
+  const removedLog = {};
+  for (const [k, day] of Object.entries(state.log)) {
+    if (h.id in day) { removedLog[k] = day[h.id]; delete day[h.id]; if (!Object.keys(day).length) delete state.log[k]; }
+  }
+  state.habits.splice(index, 1);
+  save();
+  render();
+  toast(`"${h.name}" excluído.`, "Desfazer", () => {
+    state.habits.splice(index, 0, h);
+    for (const [k, v] of Object.entries(removedLog)) (state.log[k] ||= {})[h.id] = v;
+    save();
+    render();
+  });
+}
+
+// ---------------------------------------------------------------------
+// AJUSTES
+// ---------------------------------------------------------------------
+function renderSettings() {
+  $$("#themeSeg button").forEach((b) => b.classList.toggle("on", b.dataset.value === state.settings.theme));
+  $$("#weekSeg button").forEach((b) => b.classList.toggle("on", +b.dataset.value === state.settings.weekStart));
+  $("#setHideDone").checked = state.settings.hideDone;
+  $("#setCelebrate").checked = state.settings.celebrate;
+  const days = Object.keys(state.log).length;
+  $("#storageInfo").textContent = `${state.habits.length} hábito(s) · ${days} dia(s) registrados`;
+  $("#installPanel").hidden = !installEvent;
+}
+$$("#themeSeg button").forEach((b) => (b.onclick = () => { state.settings.theme = b.dataset.value; save(); render(); }));
+$$("#weekSeg button").forEach((b) => (b.onclick = () => { state.settings.weekStart = +b.dataset.value; save(); render(); }));
+$("#setHideDone").onchange = (e) => { state.settings.hideDone = e.target.checked; save(); };
+$("#setCelebrate").onchange = (e) => { state.settings.celebrate = e.target.checked; save(); };
+
+function download(name, content, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([content], { type }));
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$("#exportJson").onclick = () => {
+  download(`checklist-backup-${todayKey()}.json`, JSON.stringify(state, null, 2), "application/json");
+  toast("Backup exportado.");
+};
+$("#exportCsv").onclick = () => {
+  const hs = state.habits;
+  const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
+  const rows = [["data", ...hs.map((h) => h.name), "anotação"].map(esc).join(";")];
+  const dates = [...new Set([...Object.keys(state.log), ...Object.keys(state.notes)])].sort();
+  for (const k of dates) {
+    const cells = hs.map((h) => {
+      if (!scheduledOn(h, k)) return "";
+      const v = rawVal(h, k);
+      if (v === "s") return "pulado";
+      if (h.target > 1) return `${countOf(h, k)}/${h.target}`;
+      return isDone(h, k) ? "sim" : "não";
+    });
+    rows.push([k, ...cells, state.notes[k] || ""].map(esc).join(";"));
+  }
+  download(`checklist-${todayKey()}.csv`, "﻿" + rows.join("\n"), "text/csv;charset=utf-8");
+  toast("Planilha exportada.");
+};
 $("#importInput").addEventListener("change", async (e) => {
   const file = e.target.files[0];
-  if (!file) return;
-  try {
-    const data = JSON.parse(await file.text());
-    if (!Array.isArray(data.habits) || typeof data.log !== "object") throw new Error();
-    if (!confirm("Substituir seus dados atuais pelo backup?")) return;
-    state = data; save(); render();
-  } catch {
-    alert("Arquivo de backup inválido.");
-  }
   e.target.value = "";
+  if (!file) return;
+  let data;
+  try {
+    const parsed = JSON.parse(await file.text());
+    if (isV1(parsed)) data = migrateV1(parsed);
+    else if (parsed && Array.isArray(parsed.habits)) data = normalize(parsed);
+    else throw new Error();
+  } catch {
+    return toast("Arquivo de backup inválido.");
+  }
+  const ok = await ask({
+    title: "Importar backup?",
+    text: `Ele tem ${data.habits.length} hábito(s). Seus dados atuais serão substituídos.`,
+    ok: "Importar", danger: true,
+  });
+  if (!ok) return;
+  state = data;
+  save();
+  render();
+  toast("Backup importado.");
+});
+$("#resetAll").onclick = async () => {
+  const ok = await ask({
+    title: "Apagar tudo?",
+    text: "Hábitos, histórico e anotações serão apagados deste navegador. Exporte um backup antes se quiser guardar.",
+    ok: "Apagar tudo", danger: true,
+  });
+  if (!ok) return;
+  const settings = state.settings;
+  state = defaultState();
+  state.settings = settings;
+  save();
+  render();
+  toast("Tudo apagado.");
+};
+
+// ---------------------------------------------------------------------
+// Diálogo genérico (confirmar / pedir texto)
+// ---------------------------------------------------------------------
+function ask({ title, text = "", input = null, ok = "OK", danger = false }) {
+  return new Promise((resolve) => {
+    const dlg = $("#askDialog");
+    $("#askTitle").textContent = title;
+    $("#askText").textContent = text;
+    $("#askText").hidden = !text;
+    const inp = $("#askInput");
+    inp.hidden = input === null;
+    inp.value = input ?? "";
+    const okBtn = $("#askOk");
+    okBtn.textContent = ok;
+    okBtn.className = "btn " + (danger ? "danger" : "primary");
+    let result = null;
+    const form = $("#askForm");
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (input !== null) {
+        const v = inp.value.trim();
+        if (!v) return inp.focus();
+        result = v;
+      } else result = true;
+      dlg.close();
+    };
+    $("#askCancel").onclick = () => dlg.close();
+    dlg.onclose = () => resolve(result);
+    dlg.showModal();
+    if (input !== null) setTimeout(() => { inp.focus(); inp.select(); }, 30);
+  });
+}
+
+// ---------------------------------------------------------------------
+// Toast
+// ---------------------------------------------------------------------
+let toastTimer;
+function toast(msg, actionLabel, action) {
+  const t = $("#toast");
+  t.innerHTML = "";
+  t.append(el("span", "", msg));
+  if (actionLabel) {
+    const b = el("button", "", actionLabel);
+    b.onclick = () => { t.classList.remove("show"); action(); };
+    t.append(b);
+  }
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), actionLabel ? 5000 : 2500);
+}
+
+// ---------------------------------------------------------------------
+// Confete
+// ---------------------------------------------------------------------
+function confetti() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const cv = $("#confetti");
+  const ctx = cv.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = innerWidth * dpr;
+  cv.height = innerHeight * dpr;
+  ctx.scale(dpr, dpr);
+  const parts = Array.from({ length: 140 }, () => ({
+    x: innerWidth / 2 + (Math.random() - 0.5) * 120,
+    y: innerHeight * 0.35,
+    vx: (Math.random() - 0.5) * 12,
+    vy: -Math.random() * 12 - 4,
+    r: Math.random() * 6 + 4,
+    rot: Math.random() * Math.PI,
+    vr: (Math.random() - 0.5) * 0.3,
+    c: COLORS[Math.floor(Math.random() * (COLORS.length - 1))],
+  }));
+  const t0 = performance.now();
+  (function frame(t) {
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    for (const p of parts) {
+      p.vy += 0.35; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.c;
+      ctx.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2);
+      ctx.restore();
+    }
+    if (t - t0 < 2600) requestAnimationFrame(frame);
+    else ctx.clearRect(0, 0, innerWidth, innerHeight);
+  })(t0);
+}
+
+// ---------------------------------------------------------------------
+// PWA: instalar e funcionar offline
+// ---------------------------------------------------------------------
+let installEvent = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installEvent = e;
+  if (currentView === "ajustes") renderSettings();
+});
+$("#installBtn").onclick = async () => {
+  if (!installEvent) return;
+  installEvent.prompt();
+  await installEvent.userChoice;
+  installEvent = null;
+  renderSettings();
+};
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
+
+// ---------------------------------------------------------------------
+// Virada do dia e sincronização entre abas
+// ---------------------------------------------------------------------
+let lastToday = todayKey();
+function checkDayChange() {
+  const t = todayKey();
+  if (t === lastToday) return;
+  if (viewDate === lastToday) viewDate = t;
+  lastToday = t;
+  wasPerfect = isPerfect(viewDate);
+  render();
+}
+setInterval(checkDayChange, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkDayChange(); });
+window.addEventListener("storage", (e) => {
+  if (e.key === STORAGE_KEY) { state = load(); render(); }
 });
 
-// Se a página ficar aberta e virar o dia, atualiza para o novo "hoje".
-let lastToday = todayKey();
-setInterval(() => {
-  const t = todayKey();
-  if (t !== lastToday) {
-    if (viewDate === lastToday) viewDate = t;
-    lastToday = t;
-    render();
-  }
-}, 60000);
-
-render();
+// ---------------------------------------------------------------------
+// Início
+// ---------------------------------------------------------------------
+wasPerfect = isPerfect(viewDate);
+route();
