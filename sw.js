@@ -1,7 +1,7 @@
 // Service worker: deixa o app abrir offline.
 // Estratégia "rede primeiro": online sempre pega a versão nova (ex.: depois de um deploy);
 // offline usa a última cópia salva.
-const CACHE = "checklist-diario-v4";
+const CACHE = "checklist-diario-v5";
 const FONT_CACHE = "checklist-fontes-v1";
 const FONT_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com"];
 const ASSETS = [

@@ -144,15 +144,81 @@
         </div>
       </div>
 
+      <div class="panel settings" id="lookPanel">
+        <h2 data-i18n="look.title"></h2>
+        <ul class="list preview-list" id="lookPreview" aria-hidden="true"></ul>
+
+        <div class="setting stacked">
+          <span data-i18n="look.style"></span>
+          <div class="style-tiles" id="styleTiles">
+            <button type="button" data-value="stamp">
+              <span class="tile-swatch tile-stamp" aria-hidden="true"></span>
+              <strong data-i18n="look.stamp"></strong>
+              <small data-i18n="look.stampDesc"></small>
+            </button>
+            <button type="button" data-value="classic">
+              <span class="tile-swatch tile-classic" aria-hidden="true"></span>
+              <strong data-i18n="look.classic"></strong>
+              <small data-i18n="look.classicDesc"></small>
+            </button>
+          </div>
+          <p class="hint look-customized" id="lookCustomized" hidden>
+            <span data-i18n="look.customized"></span>
+            <button type="button" class="link-btn" id="lookReset" data-i18n="look.reset"></button>
+          </p>
+        </div>
+
+        <div class="setting stacked">
+          <span data-i18n="look.accent"></span>
+          <div class="accent-row" id="accentRow"></div>
+        </div>
+
+        <div class="setting">
+          <label for="fontSelect" data-i18n="look.font"></label>
+          <select id="fontSelect" class="compact-select"></select>
+        </div>
+
+        <div class="setting">
+          <span data-i18n="look.check"></span>
+          <div class="segmented" data-key="check">
+            <button data-value="stamp" data-i18n="check.stamp"></button>
+            <button data-value="circle" data-i18n="check.circle"></button>
+            <button data-value="square" data-i18n="check.square"></button>
+          </div>
+        </div>
+
+        <div class="setting">
+          <span data-i18n="look.corners"></span>
+          <div class="segmented" data-key="corners">
+            <button data-value="soft" data-i18n="corners.soft"></button>
+            <button data-value="round" data-i18n="corners.round"></button>
+            <button data-value="square" data-i18n="corners.square"></button>
+          </div>
+        </div>
+
+        <div class="setting">
+          <span data-i18n="look.density"></span>
+          <div class="segmented" data-key="density">
+            <button data-value="comfortable" data-i18n="density.comfortable"></button>
+            <button data-value="compact" data-i18n="density.compact"></button>
+          </div>
+        </div>
+
+        <div class="setting">
+          <span data-i18n="look.celebration"></span>
+          <div class="segmented" data-key="celebration">
+            <button data-value="stamp" data-i18n="celeb.stamp"></button>
+            <button data-value="confetti" data-i18n="celeb.confetti"></button>
+            <button data-value="none" data-i18n="celeb.none"></button>
+          </div>
+        </div>
+      </div>
+
       <div class="panel settings">
         <h2 data-i18n="set.checklist"></h2>
         <label class="setting switch-row">
           <span><span data-i18n="set.hideDone"></span><small data-i18n="set.hideDoneHint"></small></span>
           <input type="checkbox" class="switch" id="setHideDone">
-        </label>
-        <label class="setting switch-row">
-          <span><span data-i18n="set.celebrate"></span><small data-i18n="set.celebrateHint"></small></span>
-          <input type="checkbox" class="switch" id="setCelebrate">
         </label>
       </div>
 
@@ -311,6 +377,7 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <canvas id="confetti" aria-hidden="true"></canvas>
 
   <script src="i18n.js"></script>
   <script src="app.js"></script>

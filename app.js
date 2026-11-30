@@ -3,7 +3,8 @@
 // Tudo é salvo no localStorage do navegador. Estrutura (versão 2):
 // {
 //   version: 2,
-//   settings: { lang, theme, weekStart, hideDone, celebrate },
+//   settings: { lang, theme, weekStart, hideDone,
+//               look: { style, accent, font, check, corners, density, celebration } },
 //   groups:   [{ id, name }],
 //   habits:   [{ id, name, emoji, color, groupId, days[], target, unit, note, archived,
 //                createdAt (dia em que começa, pode ser no futuro), endAt (último dia ou null) }],
@@ -20,8 +21,41 @@ const COLORS = ["#2b4c7e", "#3f6b4f", "#6e4a8a", "#a8323e", "#b0602a", "#2a6f7a"
 // Paleta da versão anterior: converte para a tinta equivalente, na mesma posição.
 const OLD_TO_NEW = { "#2f9e6b": "#3f6b4f", "#3b7dd8": "#2b4c7e", "#8a5cd6": "#6e4a8a", "#d6587f": "#a8323e",
                      "#e07b39": "#b0602a", "#c9a227": "#9a7b22", "#2a9fb0": "#2a6f7a", "#7a776f": "#555c6b" };
+// No estilo Clássico as tintas aparecem nas cores vivas originais (o que fica salvo não muda).
+const NEW_TO_OLD = Object.fromEntries(Object.entries(OLD_TO_NEW).map(([o, n]) => [n, o]));
+const shownColor = (hex) => (state.settings.look.style === "classic" && NEW_TO_OLD[hex]) || hex;
 const EMOJIS = ["💧", "📚", "🏃", "🧘", "💪", "🥗", "😴", "✍️", "🎯", "🧠", "🦷", "💊",
                 "🚶", "🎸", "🌱", "☀️", "🙏", "📵", "🧹", "💻", "🍎", "🛏️", "🚿", "❤️"];
+// Visual: dois estilos prontos e as opções que cada pessoa pode ajustar.
+const LOOK_PRESETS = {
+  stamp:   { style: "stamp",   accent: null, font: "bricolage", check: "stamp",  corners: "soft", density: "comfortable", celebration: "stamp" },
+  classic: { style: "classic", accent: null, font: "system",    check: "circle", corners: "soft", density: "comfortable", celebration: "confetti" },
+};
+const LOOK_OPTIONS = {
+  font: ["bricolage", "system", "serif", "rounded"],
+  check: ["stamp", "circle", "square"],
+  corners: ["soft", "round", "square"],
+  density: ["comfortable", "compact"],
+  celebration: ["stamp", "confetti", "none"],
+};
+const FONTS = {
+  bricolage: { css: '"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif' }, // já carregada no index.html
+  system: { css: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
+  serif: { css: '"Literata", Georgia, "Times New Roman", serif',
+           url: "https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400..700&display=swap" },
+  rounded: { css: '"Nunito", ui-rounded, system-ui, sans-serif',
+             url: "https://fonts.googleapis.com/css2?family=Nunito:wght@400..800&display=swap" },
+};
+function normalizeLook(look, oldCelebrate) {
+  const base = LOOK_PRESETS[look?.style] || LOOK_PRESETS.stamp;
+  const out = { ...base, ...(look && typeof look === "object" ? look : {}) };
+  out.style = base.style;
+  for (const [key, opts] of Object.entries(LOOK_OPTIONS)) if (!opts.includes(out[key])) out[key] = base[key];
+  if (out.accent && !/^#[0-9a-f]{6}$/i.test(out.accent)) out.accent = null;
+  if (!look && oldCelebrate === false) out.celebration = "none"; // quem tinha desligado o confete
+  return out;
+}
+
 // Dias da semana no idioma atual (0 = domingo). Textos ficam em i18n.js.
 const wdShort = (d) => t("wd.short")[d];
 const wdName = (d) => t("wd.name")[d];
@@ -65,7 +99,7 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 function defaultState() {
   return {
     version: 2,
-    settings: { lang: detectLang(), theme: "auto", weekStart: 1, hideDone: false, celebrate: true },
+    settings: { lang: detectLang(), theme: "auto", weekStart: 1, hideDone: false, look: { ...LOOK_PRESETS.stamp } },
     groups: [],
     habits: [],
     log: {},
@@ -81,6 +115,8 @@ function habitDefaults() {
 function normalize(d) {
   const s = defaultState();
   s.settings = { ...s.settings, ...(d.settings || {}) };
+  s.settings.look = normalizeLook(d.settings?.look, d.settings?.celebrate);
+  delete s.settings.celebrate; // substituído por look.celebration
   if (!I18N[s.settings.lang]) s.settings.lang = detectLang();
   s.groups = Array.isArray(d.groups) ? d.groups.filter((g) => g && g.id) : [];
   const groupIds = new Set(s.groups.map((g) => g.id));
@@ -304,6 +340,57 @@ function applyTheme() {
   const theme = state.settings.theme;
   if (theme === "auto") document.documentElement.removeAttribute("data-theme");
   else document.documentElement.setAttribute("data-theme", theme);
+  applyLook();
+}
+
+// ---------------------------------------------------------------------
+// Visual personalizado (estilo, cor, fonte, marcação, cantos, espaçamento)
+// ---------------------------------------------------------------------
+const isDarkNow = () =>
+  state.settings.theme === "dark" || (state.settings.theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+
+// Texto sobre a cor de destaque: escuro em cores claras, branco nas escuras.
+function onAccentFor(hex, lift) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => c * (1 - lift) + lift);
+  const lin = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  return lum > 0.45 ? "#1e2433" : "#ffffff";
+}
+
+function applyLook() {
+  const look = state.settings.look, root = document.documentElement;
+  root.dataset.style = look.style;
+  root.dataset.check = look.check;
+  root.dataset.corners = look.corners;
+  root.dataset.density = look.density;
+  const font = FONTS[look.font];
+  if (font.url && !document.querySelector(`link[data-font="${look.font}"]`)) {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = font.url;
+    link.dataset.font = look.font;
+    document.head.append(link);
+  }
+  root.style.setProperty("--font", font.css);
+  if (look.accent) {
+    root.style.setProperty("--accent", `color-mix(in oklab, ${look.accent} calc(100% - var(--hab-lift)), white)`);
+    root.style.setProperty("--accent-soft", "color-mix(in srgb, var(--accent) 16%, var(--sheet))");
+    root.style.setProperty("--on-accent", onAccentFor(look.accent, isDarkNow() ? 0.28 : 0));
+  } else {
+    ["--accent", "--accent-soft", "--on-accent"].forEach((p) => root.style.removeProperty(p));
+  }
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => applyLook());
+
+const lookIsCustomized = () => {
+  const look = state.settings.look, base = LOOK_PRESETS[look.style];
+  return Object.keys(base).some((k) => look[k] !== base[k]);
+};
+function setLook(key, value) {
+  state.settings.look = normalizeLook({ ...state.settings.look, [key]: value });
+  save();
+  applyLook();
+  renderSettings();
 }
 
 // ---------------------------------------------------------------------
@@ -439,7 +526,7 @@ function renderWeekStrip() {
 function reorderRow(h) {
   const li = el("li", "row reorder");
   li.dataset.id = h.id;
-  li.style.setProperty("--c", h.color);
+  li.style.setProperty("--c", shownColor(h.color));
   li.append(makeHandle(h, li, () => habitsOn(viewDate).filter((x) => x.groupId === h.groupId), renderToday));
   if (h.emoji) li.append(el("span", "emoji", h.emoji));
   li.append(el("span", "name", h.name));
@@ -451,7 +538,7 @@ function todayRow(h) {
   const k = viewDate;
   const li = el("li", "row");
   li.dataset.id = h.id;
-  li.style.setProperty("--c", h.color);
+  li.style.setProperty("--c", shownColor(h.color));
   const done = isDone(h, k), skipped = isSkipped(h, k), c = countOf(h, k);
   li.classList.toggle("done", done);
   li.classList.toggle("skipped", skipped);
@@ -527,7 +614,10 @@ function update(h, value) {
 let wasPerfect = false;
 function afterCheck() {
   const nowPerfect = isPerfect(viewDate);
-  pressBanner = nowPerfect && !wasPerfect && state.settings.celebrate;
+  const justCompleted = nowPerfect && !wasPerfect;
+  const celebration = state.settings.look.celebration;
+  pressBanner = justCompleted && celebration === "stamp";
+  if (justCompleted && celebration === "confetti") confetti();
   wasPerfect = nowPerfect;
   renderToday();
   justStamped = null;
@@ -680,7 +770,7 @@ function renderStats() {
   for (const h of hs) {
     const p = el("div", "panel hstat");
     p.id = "hs-" + h.id;
-    p.style.setProperty("--c", h.color);
+    p.style.setProperty("--c", shownColor(h.color));
     const head = el("div", "hstat-head");
     if (h.emoji) head.append(el("span", "emoji", h.emoji));
     head.append(el("span", "name", h.name));
@@ -775,7 +865,7 @@ function renderManage() {
   al.innerHTML = "";
   for (const h of arch) {
     const li = el("li", "mrow");
-    li.style.setProperty("--c", h.color);
+    li.style.setProperty("--c", shownColor(h.color));
     li.append(el("span", "ink-dot"));
     if (h.emoji) li.append(el("span", "emoji", h.emoji));
     const info = el("div", "info");
@@ -798,7 +888,7 @@ function iconBtn(txt, label, fn) {
 function manageRow(h) {
   const li = el("li", "mrow");
   li.dataset.id = h.id;
-  li.style.setProperty("--c", h.color);
+  li.style.setProperty("--c", shownColor(h.color));
   li.append(makeHandle(h, li, () => state.habits.filter((x) => x.groupId === h.groupId && !x.archived), renderManage));
   li.append(el("span", "ink-dot"));
   if (h.emoji) li.append(el("span", "emoji", h.emoji));
@@ -967,7 +1057,7 @@ function renderEditorBits() {
   for (const c of COLORS) {
     const b = el("button", c === draft.color ? "on" : "");
     b.type = "button";
-    b.style.setProperty("--s", c);
+    b.style.setProperty("--s", shownColor(c));
     b.setAttribute("aria-label", t("ed.colorLabel", { c }));
     b.onclick = () => { draft.color = c; renderEditorBits(); };
     sw.append(b);
@@ -1105,7 +1195,7 @@ function renderSettings() {
   $$("#themeSeg button").forEach((b) => b.classList.toggle("on", b.dataset.value === state.settings.theme));
   $$("#weekSeg button").forEach((b) => b.classList.toggle("on", +b.dataset.value === state.settings.weekStart));
   $("#setHideDone").checked = state.settings.hideDone;
-  $("#setCelebrate").checked = state.settings.celebrate;
+  renderLookPanel();
   const days = Object.keys(state.log).length;
   $("#storageInfo").textContent = t("set.storageInfo", { h: state.habits.length, d: days });
   $("#installPanel").hidden = !installEvent;
@@ -1114,7 +1204,94 @@ $$("#langSeg button").forEach((b) => (b.onclick = () => { state.settings.lang = 
 $$("#themeSeg button").forEach((b) => (b.onclick = () => { state.settings.theme = b.dataset.value; save(); render(); }));
 $$("#weekSeg button").forEach((b) => (b.onclick = () => { state.settings.weekStart = +b.dataset.value; save(); render(); }));
 $("#setHideDone").onchange = (e) => { state.settings.hideDone = e.target.checked; save(); };
-$("#setCelebrate").onchange = (e) => { state.settings.celebrate = e.target.checked; save(); };
+
+// Painel "Visual"
+function renderLookPanel() {
+  const look = state.settings.look;
+  $$("#styleTiles button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.value === look.style);
+    b.setAttribute("aria-pressed", b.dataset.value === look.style);
+  });
+  $("#lookCustomized").hidden = !lookIsCustomized();
+  $$("#lookPanel .segmented[data-key]").forEach((seg) =>
+    seg.querySelectorAll("button").forEach((b) => b.classList.toggle("on", look[seg.dataset.key] === b.dataset.value)));
+
+  const fontSel = $("#fontSelect");
+  fontSel.innerHTML = "";
+  for (const f of LOOK_OPTIONS.font) {
+    const o = el("option", "", t("font." + f));
+    o.value = f;
+    fontSel.append(o);
+  }
+  fontSel.value = look.font;
+
+  // Cores: "padrão do estilo", as 8 tintas e uma cor livre.
+  const row = $("#accentRow");
+  row.innerHTML = "";
+  const auto = el("button", "accent-auto" + (!look.accent ? " on" : ""));
+  auto.type = "button";
+  auto.title = t("look.accentAuto");
+  auto.setAttribute("aria-label", t("look.accentAuto"));
+  auto.onclick = () => setLook("accent", null);
+  row.append(auto);
+  for (const c of COLORS) {
+    const b = el("button", look.accent === c ? "on" : "");
+    b.type = "button";
+    b.style.setProperty("--s", c);
+    b.setAttribute("aria-label", t("ed.colorLabel", { c }));
+    b.onclick = () => setLook("accent", c);
+    row.append(b);
+  }
+  const custom = el("label", "accent-custom" + (look.accent && !COLORS.includes(look.accent) ? " on" : ""));
+  custom.title = t("look.accentCustom");
+  const input = el("input");
+  input.type = "color";
+  input.value = look.accent || "#2b4c7e";
+  input.setAttribute("aria-label", t("look.accentCustom"));
+  input.onchange = () => setLook("accent", input.value);
+  custom.style.setProperty("--s", look.accent && !COLORS.includes(look.accent) ? look.accent : "transparent");
+  custom.append(input);
+  row.append(custom);
+
+  renderLookPreview();
+}
+
+// Prévia ao vivo: um hábito feito e um a fazer, desenhados como na aba Hoje.
+function renderLookPreview() {
+  const ul = $("#lookPreview");
+  ul.innerHTML = "";
+  [[true, "look.preview1", "#3f6b4f", "🧘"], [false, "look.preview2", "#2b4c7e", "📚"]].forEach(([done, key, color, emoji]) => {
+    const li = el("li", "row" + (done ? " done" : ""));
+    li.style.setProperty("--c", shownColor(color));
+    const tick = el("span", "tick");
+    tick.innerHTML = CHECK_SVG;
+    tick.style.setProperty("--p", done ? 100 : 0);
+    li.append(tick);
+    const main = el("div", "row-main");
+    const title = el("div", "row-title");
+    title.append(el("span", "emoji", emoji), el("span", "name", t(key)));
+    main.append(title);
+    li.append(main);
+    ul.append(li);
+  });
+}
+
+$$("#styleTiles button").forEach((b) => (b.onclick = () => {
+  state.settings.look = { ...LOOK_PRESETS[b.dataset.value] };
+  save();
+  applyLook();
+  renderSettings();
+}));
+$("#lookReset").onclick = () => {
+  state.settings.look = { ...LOOK_PRESETS[state.settings.look.style] };
+  save();
+  applyLook();
+  renderSettings();
+  toast(t("toast.lookReset"));
+};
+$$("#lookPanel .segmented[data-key]").forEach((seg) =>
+  seg.querySelectorAll("button").forEach((b) => (b.onclick = () => setLook(seg.dataset.key, b.dataset.value))));
+$("#fontSelect").onchange = (e) => setLook("font", e.target.value);
 
 function download(name, content, type) {
   const a = document.createElement("a");
@@ -1235,6 +1412,47 @@ function toast(msg, actionLabel, action) {
   box.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => box.classList.remove("show"), actionLabel ? 5000 : 2500);
+}
+
+// ---------------------------------------------------------------------
+// Confete (comemoração do estilo Clássico, ou escolhida nos ajustes)
+// ---------------------------------------------------------------------
+function confetti() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const cv = $("#confetti");
+  const ctx = cv.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = innerWidth * dpr;
+  cv.height = innerHeight * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const palette = state.settings.look.style === "classic"
+    ? ["#2f9e6b", "#3b7dd8", "#8a5cd6", "#d6587f", "#e07b39", "#c9a227", "#2a9fb0"]
+    : COLORS;
+  const parts = Array.from({ length: 140 }, () => ({
+    x: innerWidth / 2 + (Math.random() - 0.5) * 120,
+    y: innerHeight * 0.35,
+    vx: (Math.random() - 0.5) * 12,
+    vy: -Math.random() * 12 - 4,
+    r: Math.random() * 6 + 4,
+    rot: Math.random() * Math.PI,
+    vr: (Math.random() - 0.5) * 0.3,
+    c: palette[Math.floor(Math.random() * palette.length)],
+  }));
+  const t0 = performance.now();
+  (function frame(now) {
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    for (const p of parts) {
+      p.vy += 0.35; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.c;
+      ctx.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2);
+      ctx.restore();
+    }
+    if (now - t0 < 2600) requestAnimationFrame(frame);
+    else ctx.clearRect(0, 0, innerWidth, innerHeight);
+  })(t0);
 }
 
 // ---------------------------------------------------------------------
