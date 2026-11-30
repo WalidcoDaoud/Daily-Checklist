@@ -5,8 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Checklist Diário</title>
   <meta name="description" content="Checklist diário de hábitos, do seu jeito.">
-  <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#151614" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#eceef1" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#13161d" media="(prefers-color-scheme: dark)">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&display=swap">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -19,16 +22,19 @@
 
     <!-- ================= HOJE ================= -->
     <section class="view" id="view-hoje" data-view="hoje">
-      <header class="top">
-        <div class="date-nav">
-          <button class="icon-btn big" id="prevDay" data-i18n-attr="aria-label:today.prev">‹</button>
+      <header class="top today-top">
+        <div class="date-hero">
+          <span class="day-num" id="dayNum" aria-hidden="true"></span>
           <div class="date-label">
             <h1 id="dateTitle"></h1>
             <p id="dateSub"></p>
           </div>
-          <button class="icon-btn big" id="nextDay" data-i18n-attr="aria-label:today.next">›</button>
         </div>
-        <div class="row-gap end">
+        <div class="date-tools">
+          <div class="date-arrows">
+            <button class="icon-btn big" id="prevDay" data-i18n-attr="aria-label:today.prev"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <button class="icon-btn big" id="nextDay" data-i18n-attr="aria-label:today.next"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+          </div>
           <button class="text-btn" id="goToday" data-i18n="today.goToday" hidden></button>
           <button class="text-btn" id="reorderToggle" hidden></button>
         </div>
@@ -45,8 +51,8 @@
       </div>
 
       <div class="complete-banner" id="completeBanner" hidden>
-        <span>🎉</span>
-        <div><strong data-i18n="today.dayComplete"></strong><br><span class="muted" id="completeSub"></span></div>
+        <span class="stamp-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+        <div><strong data-i18n="today.dayComplete"></strong><p class="muted" id="completeSub"></p></div>
       </div>
 
       <form class="quick-add" id="quickAdd" autocomplete="off">
@@ -76,9 +82,9 @@
 
       <div class="panel">
         <div class="panel-head">
-          <button class="icon-btn" id="prevMonth" data-i18n-attr="aria-label:stats.prevMonth">‹</button>
+          <button class="icon-btn" id="prevMonth" data-i18n-attr="aria-label:stats.prevMonth"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
           <h2 id="monthTitle"></h2>
-          <button class="icon-btn" id="nextMonth" data-i18n-attr="aria-label:stats.nextMonth">›</button>
+          <button class="icon-btn" id="nextMonth" data-i18n-attr="aria-label:stats.nextMonth"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
         </div>
         <div class="calendar" id="calendar"></div>
         <div class="legend">
@@ -169,7 +175,7 @@
         </div>
       </div>
 
-      <p class="about"><span data-i18n="app.title"></span> · <span id="storageInfo"></span></p>
+      <p class="about"><span data-i18n="app.title"></span><br><span id="storageInfo"></span></p>
     </section>
   </div>
 
@@ -305,7 +311,6 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <canvas id="confetti" aria-hidden="true"></canvas>
 
   <script src="i18n.js"></script>
   <script src="app.js"></script>

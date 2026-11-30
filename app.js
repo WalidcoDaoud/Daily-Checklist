@@ -15,7 +15,11 @@
 const STORAGE_KEY = "checklist-diario-v2";
 const OLD_KEY = "checklist-diario-v1";
 
-const COLORS = ["#2f9e6b", "#3b7dd8", "#8a5cd6", "#d6587f", "#e07b39", "#c9a227", "#2a9fb0", "#7a776f"];
+// Cores dos hábitos: tons de tinta (azul, musgo, ameixa, carmim, ferrugem, petróleo, ocre, grafite).
+const COLORS = ["#2b4c7e", "#3f6b4f", "#6e4a8a", "#a8323e", "#b0602a", "#2a6f7a", "#9a7b22", "#555c6b"];
+// Paleta da versão anterior: converte para a tinta equivalente, na mesma posição.
+const OLD_TO_NEW = { "#2f9e6b": "#3f6b4f", "#3b7dd8": "#2b4c7e", "#8a5cd6": "#6e4a8a", "#d6587f": "#a8323e",
+                     "#e07b39": "#b0602a", "#c9a227": "#9a7b22", "#2a9fb0": "#2a6f7a", "#7a776f": "#555c6b" };
 const EMOJIS = ["💧", "📚", "🏃", "🧘", "💪", "🥗", "😴", "✍️", "🎯", "🧠", "🦷", "💊",
                 "🚶", "🎸", "🌱", "☀️", "🙏", "📵", "🧹", "💻", "🍎", "🛏️", "🚿", "❤️"];
 // Dias da semana no idioma atual (0 = domingo). Textos ficam em i18n.js.
@@ -84,6 +88,7 @@ function normalize(d) {
     const x = { ...habitDefaults(), ...h };
     x.days = Array.isArray(x.days) ? x.days.filter((n) => n >= 0 && n <= 6) : [];
     x.target = Math.max(1, Math.min(999, parseInt(x.target, 10) || 1));
+    if (OLD_TO_NEW[String(x.color).toLowerCase()]) x.color = OLD_TO_NEW[String(x.color).toLowerCase()];
     const isDateKey = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
     if (!isDateKey(x.createdAt)) x.createdAt = todayKey();
     if (!isDateKey(x.endAt) || x.endAt < x.createdAt) x.endAt = null;
@@ -262,7 +267,7 @@ function periodText(h) {
   const today = todayKey(), parts = [];
   if (h.createdAt > today) parts.push(t("period.starts", { date: fmtDate(h.createdAt) }));
   if (h.endAt) parts.push(t(h.endAt < today ? "period.ended" : "period.until", { date: fmtDate(h.endAt) }));
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 const pctText = (p) => (p == null ? "—" : Math.round(p * 100) + "%");
 const groupName = (id) => state.groups.find((g) => g.id === id)?.name || "";
@@ -323,12 +328,14 @@ function renderToday() {
   const today = todayKey();
   const d = fromKey(viewDate);
   const diff = daysBetween(viewDate, today);
-  $("#dateTitle").textContent =
-    diff === 0 ? t("today.title") : diff === 1 ? t("today.yesterday") : cap(d.toLocaleDateString(locale(), { weekday: "long" }));
-  $("#dateSub").textContent = cap(d.toLocaleDateString(locale(), {
-    weekday: diff <= 1 ? "long" : undefined, day: "numeric", month: "long",
-    year: d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined,
-  }));
+  // Destaque: o número do dia grande; ao lado, "Hoje"/"Ontem"/dia da semana e o mês.
+  const weekdayName = cap(d.toLocaleDateString(locale(), { weekday: "long" }));
+  const monthName = d.toLocaleDateString(locale(), {
+    month: "long", year: d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined,
+  });
+  $("#dayNum").textContent = d.getDate();
+  $("#dateTitle").textContent = diff === 0 ? t("today.title") : diff === 1 ? t("today.yesterday") : weekdayName;
+  $("#dateSub").textContent = diff <= 1 ? `${weekdayName}, ${monthName}` : cap(monthName);
   $("#nextDay").disabled = viewDate >= today;
   $("#goToday").hidden = viewDate === today;
 
@@ -348,6 +355,7 @@ function renderToday() {
 
   const perfect = isPerfect(viewDate);
   $("#completeBanner").hidden = !perfect;
+  $("#completeBanner").classList.toggle("pressed", pressBanner);
   if (perfect) {
     const ps = perfectStreak();
     $("#completeSub").textContent = viewDate === today && ps > 1
@@ -453,11 +461,8 @@ function todayRow(h) {
   tick.innerHTML = CHECK_SVG;
   tick.style.setProperty("--p", skipped ? 0 : Math.min(100, Math.round((c / h.target) * 100)));
   tick.setAttribute("aria-label", t(done ? "row.uncheck" : skipped ? "row.resume" : "row.check", { name: h.name }));
-  tick.onclick = () => {
-    if (skipped) setVal(h, k, 0);
-    else setVal(h, k, done ? 0 : h.target);
-    afterCheck();
-  };
+  if (h.id === justStamped) li.classList.add("pressed");
+  tick.onclick = () => update(h, skipped ? 0 : done ? 0 : h.target);
   li.append(tick);
 
   const main = el("div", "row-main");
@@ -469,12 +474,11 @@ function todayRow(h) {
   if (skipped) sub.push(t("row.skipped"));
   else if (h.target > 1) sub.push(`${c}/${h.target}${h.unit ? " " + h.unit : ""}`);
   if (h.note) sub.push(h.note);
-  if (sub.length) main.append(el("div", "row-sub", sub.join(" · ")));
+  if (sub.length) main.append(el("div", "row-sub", sub.join(", ")));
   main.onclick = () => {
     if (skipped) return openRowMenu(h);
-    if (h.target > 1) setVal(h, k, c >= h.target ? 0 : c + 1);
-    else setVal(h, k, done ? 0 : 1);
-    afterCheck();
+    if (h.target > 1) update(h, c >= h.target ? 0 : c + 1);
+    else update(h, done ? 0 : 1);
   };
   li.append(main);
 
@@ -484,17 +488,21 @@ function todayRow(h) {
     minus.type = "button";
     minus.disabled = c <= 0;
     minus.setAttribute("aria-label", t("row.decrease"));
-    minus.onclick = () => { setVal(h, k, Math.max(0, c - 1)); afterCheck(); };
+    minus.onclick = () => update(h, Math.max(0, c - 1));
     const plus = el("button", "", "+");
     plus.type = "button";
     plus.setAttribute("aria-label", t("row.increase"));
-    plus.onclick = () => { setVal(h, k, Math.min(999, c + 1)); afterCheck(); };
+    plus.onclick = () => update(h, Math.min(999, c + 1));
     counter.append(minus, plus);
     li.append(counter);
   }
 
   const st = currentStreak(h, k);
-  const streak = el("span", "streak", st >= 2 ? `🔥 ${st}` : "");
+  const streak = el("span", "streak");
+  if (st >= 2) {
+    streak.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1-3.6 2.2-4.6.3 1.6 1.1 2.6 2.3 3C11 9 11 6 12 3z"/></svg>';
+    streak.append(String(st));
+  }
   streak.title = t("row.streak");
   li.append(streak);
 
@@ -506,12 +514,24 @@ function todayRow(h) {
   return li;
 }
 
+// Carimbo: o hábito que acabou de ser concluído ganha a animação de carimbo,
+// e o dia que acabou de ficar completo ganha o carimbo cinábrio.
+let justStamped = null, pressBanner = false;
+function update(h, value) {
+  const before = isDone(h, viewDate);
+  setVal(h, viewDate, value);
+  if (!before && isDone(h, viewDate)) justStamped = h.id;
+  afterCheck();
+}
+
 let wasPerfect = false;
 function afterCheck() {
   const nowPerfect = isPerfect(viewDate);
-  if (nowPerfect && !wasPerfect && state.settings.celebrate) confetti();
+  pressBanner = nowPerfect && !wasPerfect && state.settings.celebrate;
   wasPerfect = nowPerfect;
   renderToday();
+  justStamped = null;
+  pressBanner = false;
 }
 
 function openRowMenu(h) {
@@ -664,7 +684,7 @@ function renderStats() {
     const head = el("div", "hstat-head");
     if (h.emoji) head.append(el("span", "emoji", h.emoji));
     head.append(el("span", "name", h.name));
-    head.append(el("span", "muted", [scheduleText(h), periodText(h)].filter(Boolean).join(" · ")));
+    head.append(el("span", "muted", [scheduleText(h), periodText(h)].filter(Boolean).join(", ")));
     p.append(head);
 
     const nums = el("div", "hstat-nums");
@@ -684,20 +704,20 @@ function renderStats() {
       if (k > today) cls = "future";
       else if (k < h.createdAt) cls = "";
       else if (!scheduledOn(h, k)) cls = "off";
-      else if (isSkipped(h, k)) { cls = "skip"; tip += " · " + t("heat.skipped"); }
-      else if (isDone(h, k)) { cls = "done"; tip += " · " + t("heat.done"); }
-      else if (countOf(h, k) > 0) { cls = "part"; tip += ` · ${countOf(h, k)}/${h.target}`; }
-      else { cls = "miss"; tip += " · " + t(k === today ? "heat.pending" : "heat.missed"); }
+      else if (isSkipped(h, k)) { cls = "skip"; tip += ": " + t("heat.skipped"); }
+      else if (isDone(h, k)) { cls = "done"; tip += ": " + t("heat.done"); }
+      else if (countOf(h, k) > 0) { cls = "part"; tip += `: ${countOf(h, k)}/${h.target}`; }
+      else { cls = "miss"; tip += ": " + t(k === today ? "heat.pending" : "heat.missed"); }
       c.className = cls;
       c.title = tip;
       heat.append(c);
     }
     p.append(heat);
     const lg = el("div", "heat-legend");
-    lg.innerHTML = `<span><i style="background:var(--c)"></i>${t("heat.done")}</span>` +
-      (h.target > 1 ? `<span><i class="part" style="background:color-mix(in srgb,var(--c) 40%,var(--card))"></i>${t("heat.partial")}</span>` : "") +
-      `<span><i style="background:var(--line)"></i>${t("heat.missed")}</span>` +
-      `<span><i style="background:repeating-linear-gradient(45deg,var(--line) 0 2px,transparent 2px 4px)"></i>${t("heat.skipped")}</span>`;
+    const legendItem = (cls, key) => { const s = el("span"); s.append(el("i", cls), t(key)); return s; };
+    lg.append(legendItem("done", "heat.done"));
+    if (h.target > 1) lg.append(legendItem("part", "heat.partial"));
+    lg.append(legendItem("miss", "heat.missed"), legendItem("skip", "heat.skipped"));
     p.append(lg);
     box.append(p);
   }
@@ -727,7 +747,9 @@ function renderManage() {
     const block = el("div", "group-block");
     if (state.groups.length) {
       const head = el("div", "group-head");
-      head.append(el("h2", "", `${sec.name} · ${items.length}`));
+      const h2 = el("h2", "", sec.name);
+      h2.append(el("span", "count", String(items.length)));
+      head.append(h2);
       if (sec.real) {
         const g = state.groups.find((x) => x.id === sec.id);
         const up = iconBtn("↑", t("group.up"), () => moveGroup(idx, idx - 1));
@@ -754,7 +776,8 @@ function renderManage() {
   for (const h of arch) {
     const li = el("li", "mrow");
     li.style.setProperty("--c", h.color);
-    li.append(el("span", "emoji", h.emoji || "•"));
+    li.append(el("span", "ink-dot"));
+    if (h.emoji) li.append(el("span", "emoji", h.emoji));
     const info = el("div", "info");
     info.append(el("div", "name", h.name));
     li.append(info);
@@ -777,13 +800,14 @@ function manageRow(h) {
   li.dataset.id = h.id;
   li.style.setProperty("--c", h.color);
   li.append(makeHandle(h, li, () => state.habits.filter((x) => x.groupId === h.groupId && !x.archived), renderManage));
-  li.append(el("span", "emoji", h.emoji || "•"));
+  li.append(el("span", "ink-dot"));
+  if (h.emoji) li.append(el("span", "emoji", h.emoji));
   const info = el("div", "info");
   info.append(el("div", "name", h.name));
   const meta = [scheduleText(h)];
   if (h.target > 1) meta.push(t("habits.goal", { n: h.target }) + (h.unit ? " " + h.unit : ""));
   if (periodText(h)) meta.push(periodText(h));
-  info.append(el("div", "meta", meta.join(" · ")));
+  info.append(el("div", "meta", meta.join(", ")));
   info.onclick = () => openHabitEditor(h);
   li.append(info);
   li.append(iconBtn("✎", t("common.edit"), () => openHabitEditor(h)));
@@ -1211,44 +1235,6 @@ function toast(msg, actionLabel, action) {
   box.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => box.classList.remove("show"), actionLabel ? 5000 : 2500);
-}
-
-// ---------------------------------------------------------------------
-// Confete
-// ---------------------------------------------------------------------
-function confetti() {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const cv = $("#confetti");
-  const ctx = cv.getContext("2d");
-  const dpr = window.devicePixelRatio || 1;
-  cv.width = innerWidth * dpr;
-  cv.height = innerHeight * dpr;
-  ctx.scale(dpr, dpr);
-  const parts = Array.from({ length: 140 }, () => ({
-    x: innerWidth / 2 + (Math.random() - 0.5) * 120,
-    y: innerHeight * 0.35,
-    vx: (Math.random() - 0.5) * 12,
-    vy: -Math.random() * 12 - 4,
-    r: Math.random() * 6 + 4,
-    rot: Math.random() * Math.PI,
-    vr: (Math.random() - 0.5) * 0.3,
-    c: COLORS[Math.floor(Math.random() * (COLORS.length - 1))],
-  }));
-  const t0 = performance.now();
-  (function frame(t) {
-    ctx.clearRect(0, 0, innerWidth, innerHeight);
-    for (const p of parts) {
-      p.vy += 0.35; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.rot += p.vr;
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rot);
-      ctx.fillStyle = p.c;
-      ctx.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2);
-      ctx.restore();
-    }
-    if (t - t0 < 2600) requestAnimationFrame(frame);
-    else ctx.clearRect(0, 0, innerWidth, innerHeight);
-  })(t0);
 }
 
 // ---------------------------------------------------------------------
